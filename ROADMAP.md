@@ -65,8 +65,12 @@ Incremental phases. Each phase ships buildable, tested code.
   Findings fed back into ECONOMY_MODEL.md §7 (quantity-vs-price response,
   empty-pool rationing, producer discipline).
 
-- **Phase 10 — Polish, optimization, exploit hardening pass**
+- **Phase 10 — Polish, optimization, hardening** ✅
+  Batched account persistence (write-through now opt-in), ledger size
+  rotation with archival, mixed-service concurrency conservation hammer,
+  generated mod logo, storefront/version conventions, final docs sweep.
+  *Roadmap complete — future work tracked in DEVELOPMENT_LOG next-steps.*
 
-## Smallest useful first milestone (now)
-A server can install the mod and get persistent wallets with secure
-payments and admin controls — the foundation every later phase builds on.
+## Final milestone
+A server drops the jar in `mods/`, restarts, and gets the full economy.
+Publishing steps: PUBLISHING.md.

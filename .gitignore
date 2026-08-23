@@ -16,6 +16,10 @@ bin/
 run/
 runs/
 
+# Simulation output
+sim-out/
+
+
 # OS
 Thumbs.db
 .DS_Store

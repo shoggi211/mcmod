@@ -31,6 +31,15 @@ public final class MercatusConfig {
         BUILDER.comment("How often economy state is flushed to disk.")
             .defineInRange("persistence.autosaveIntervalSeconds", 60, 5, 3600);
 
+    public static final ModConfigSpec.BooleanValue WRITE_THROUGH_ACCOUNTS =
+        BUILDER.comment("Rewrite wallets after EVERY transaction (max crash safety,",
+                " more disk IO) or batch them until autosave (recommended).")
+            .define("persistence.writeThroughAccounts", false);
+
+    public static final ModConfigSpec.LongValue MAX_LEDGER_MEGABYTES =
+        BUILDER.comment("Rotate ledger.jsonl to an archive once it exceeds this size. 0 = unlimited.")
+            .defineInRange("persistence.maxLedgerMegabytes", 64L, 0L, 10_000L);
+
     // ---------------------------------------------------------------- market
 
     public static final ModConfigSpec.IntValue MARKET_UPDATE_INTERVAL_TICKS =

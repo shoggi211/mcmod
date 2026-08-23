@@ -72,10 +72,12 @@ public final class EconomyRuntime {
             .resolve("data").resolve("mercatus");
         dataDir = dir;
         AccountRepository accounts = new JsonAccountRepository(dir.resolve("accounts.json"));
-        JsonLedgerRepository ledger = new JsonLedgerRepository(dir.resolve("ledger.jsonl"));
+        JsonLedgerRepository ledger = new JsonLedgerRepository(dir.resolve("ledger.jsonl"),
+            MercatusConfig.MAX_LEDGER_MEGABYTES.get() * 1024L * 1024L);
         accounts.load();
         ledger.load();
-        service = new EconomyService(accounts, ledger, Clock.systemUTC(), MercatusConfig.toSettings());
+        service = new EconomyService(accounts, ledger, Clock.systemUTC(),
+            MercatusConfig.toSettings(), MercatusConfig.WRITE_THROUGH_ACCOUNTS.get());
 
         GoodRegistry registry = new GoodRegistry();
         DefaultGoods.registerInto(registry);

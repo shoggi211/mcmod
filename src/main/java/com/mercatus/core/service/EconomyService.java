@@ -69,15 +69,29 @@ public final class EconomyService {
     private final AccountRepository accounts;
     private final LedgerRepository ledger;
     private final Clock clock;
+    private final boolean writeThroughAccounts;
     private volatile Settings settings;
     /** Lifetime currency created per source type ([0]) / destroyed per sink type ([1]). */
     private final java.util.Map<TxType, long[]> flows = new java.util.EnumMap<>(TxType.class);
+    private volatile boolean accountsDirty = false;
 
+    /**
+     * @param writeThroughAccounts when true (default for compatibility),
+     *     every operation rewrites the account store immediately; when false,
+     *     account saves are batched until {@link #flush()} (autosave/stop).
+     *     The ledger is always flushed per operation either way.
+     */
     public EconomyService(AccountRepository accounts, LedgerRepository ledger,
                           Clock clock, Settings initialSettings) {
+        this(accounts, ledger, clock, initialSettings, true);
+    }
+
+    public EconomyService(AccountRepository accounts, LedgerRepository ledger,
+                          Clock clock, Settings initialSettings, boolean writeThroughAccounts) {
         this.accounts = accounts;
         this.ledger = ledger;
         this.clock = clock;
+        this.writeThroughAccounts = writeThroughAccounts;
         this.settings = initialSettings;
     }
 
@@ -449,9 +463,22 @@ public final class EconomyService {
 
     // -------------------------------------------------------------- helpers
 
-    /** Durably persists accounts + any unflushed journal entries. */
+    /** Durably persists accounts (if due) + any unflushed journal entries. */
+    private void persistBoth() {
+        if (writeThroughAccounts) {
+            accounts.saveAll();
+        } else {
+            accountsDirty = true;
+        }
+        ledger.flush();
+    }
+
+    /** Durably persists accounts (if due) + any unflushed journal entries. */
     public synchronized void flush() {
-        accounts.saveAll();
+        if (!writeThroughAccounts || accountsDirty) {
+            accounts.saveAll();
+            accountsDirty = false;
+        }
         ledger.flush();
     }
 
@@ -498,11 +525,6 @@ public final class EconomyService {
         if (!DESTRUCTION_TYPES.contains(type)) {
             throw new EconomyException(EconomyException.Reason.INVALID_AMOUNT, type + " is not a destruction type");
         }
-    }
-
-    private void persistBoth() {
-        accounts.saveAll();
-        ledger.flush();
     }
 
     private long now() {

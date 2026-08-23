@@ -1,5 +1,37 @@
 # Development Log
 
+## 2026-08-23 — Phase 10 complete: roadmap finished (v0.2.0)
+
+### What changed
+- **Performance**: account persistence is now batched by default
+  (`persistence.writeThroughAccounts=false`) — transactions no longer
+  rewrite accounts.json per op; saves happen at autosave/stop/flush.
+  Write-through remains available for max crash safety. Ledger appends stay
+  per-operation.
+- **Hardening**: `ledger.jsonl` auto-rotates to timestamped archives at
+  `persistence.maxLedgerMegabytes` (64MB default); in-memory journal and id
+  continuity survive rotation.
+- **Exploit testing**: new mixed-service concurrency hammer — market, shop,
+  and order-book operations run concurrently through the shared
+  EconomyService monitor; global conservation verified across 450 mixed ops.
+  Batched-save semantics proven by save-counting repository.
+- **Polish**: generated mod logo (`pack.png`, wired via logoFile), jar
+  naming `<version>+<mc_version>`, README restructured for release,
+  version bumped to 0.2.0.
+
+### Tests performed
+122/122 passing (+4 hardening tests). Full `gradlew sim` run green.
+
+### Known problems / notes
+- sim-out/ now gitignored.
+- Deferred backlog lives on: auctions/contracts, regional shops/order book,
+  shop container-open protection, localization, GUI screens, SQLite swap.
+
+### Roadmap status
+All phases 0–10 shipped. Future work tracked here as next-steps only.
+
+---
+
 ## 2026-08-23 — Phase 9 complete: simulation harness
 
 ### What changed

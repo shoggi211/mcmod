@@ -9,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -27,13 +28,20 @@ import java.util.stream.Stream;
 public class JsonLedgerRepository implements LedgerRepository {
 
     private final Path file;
+    /** Rotate the journal once it exceeds this size; 0 = unlimited. */
+    private final long maxFileBytes;
     private final Map<Long, LedgerEntry> entries = new HashMap<>();
     private final Map<String, Long> idempotencyToGroupId = new HashMap<>();
     private long nextId = 1L;
     private long flushedCount = 0L;
 
     public JsonLedgerRepository(Path file) {
+        this(file, 0L);
+    }
+
+    public JsonLedgerRepository(Path file, long maxFileBytes) {
         this.file = file;
+        this.maxFileBytes = maxFileBytes;
     }
 
     @Override
@@ -94,12 +102,28 @@ public class JsonLedgerRepository implements LedgerRepository {
         }
         try {
             Files.createDirectories(file.getParent());
+            rotateIfNeeded();
             Files.writeString(file, sb.toString(), StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             flushedCount = sorted.size();
         } catch (IOException ex) {
             throw new UncheckedIOException("cannot append to " + file, ex);
         }
+    }
+
+    /**
+     * Rolls the journal over to a timestamped archive before it can grow
+     * without bound. The caller appends the pending batch into the fresh
+     * file right after this returns.
+     */
+    private void rotateIfNeeded() throws IOException {
+        if (maxFileBytes <= 0 || !Files.exists(file) || Files.size(file) < maxFileBytes) {
+            return;
+        }
+        String stamp = java.time.LocalDateTime.now()
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
+        Files.move(file, file.resolveSibling("ledger_" + stamp + ".jsonl"),
+            StandardCopyOption.REPLACE_EXISTING);
     }
 
     @Override
