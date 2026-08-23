@@ -27,6 +27,7 @@ public final class ShopCommands {
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> d) {
         d.register(net.minecraft.commands.Commands.literal("shop")
+            .requires(src -> EconomyRuntime.isRunning())
             .executes(ShopCommands::help)
             .then(net.minecraft.commands.Commands.literal("help").executes(ShopCommands::help))
             .then(net.minecraft.commands.Commands.literal("create")
@@ -168,9 +169,11 @@ public final class ShopCommands {
         }
     }
 
+    /** @throws IllegalStateException only if the shop's item mod was removed. */
     private static net.minecraft.world.item.Item itemOf(Shop shop) {
         return com.mercatus.market.MarketController.resolveItem(shop.itemId())
-            .orElseThrow(() -> new IllegalStateException("unknown shop item"));
+            .orElseThrow(() -> new IllegalStateException(
+                "shop #" + shop.id() + " item " + shop.itemId() + " no longer exists"));
     }
 
     // ----------------------------------------------------------- info / list
@@ -327,3 +330,4 @@ public final class ShopCommands {
         return 0;
     }
 }
+

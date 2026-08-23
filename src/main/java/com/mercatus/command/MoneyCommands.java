@@ -27,9 +27,14 @@ public final class MoneyCommands {
     }
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(Commands.literal("money").executes(MoneyCommands::showBalance));
-        dispatcher.register(Commands.literal("balance").executes(MoneyCommands::showBalance));
+        dispatcher.register(Commands.literal("money")
+            .requires(src -> com.mercatus.EconomyRuntime.isRunning())
+            .executes(MoneyCommands::showBalance));
+        dispatcher.register(Commands.literal("balance")
+            .requires(src -> com.mercatus.EconomyRuntime.isRunning())
+            .executes(MoneyCommands::showBalance));
         dispatcher.register(Commands.literal("pay")
+            .requires(src -> com.mercatus.EconomyRuntime.isRunning())
             .then(Commands.argument("player", GameProfileArgument.gameProfile())
                 .then(Commands.argument("amount", IntegerArgumentType.integer(1))
                     .executes(MoneyCommands::pay))));
@@ -107,3 +112,4 @@ public final class MoneyCommands {
         return 0;
     }
 }
+

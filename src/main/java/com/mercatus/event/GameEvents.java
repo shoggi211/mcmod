@@ -25,11 +25,13 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = MercatusMod.MOD_ID)
 public final class GameEvents {
 
-    private static int tickCounter = 0;
-    private static int marketTickCounter = 0;
-    private static int wealthTaxCounter = 0;
-    private static int statsSampleCounter = 0;
-    private static long lastStatsFlushSampleCount = 0;
+    private static final org.slf4j.Logger LOGGER =
+        com.mojang.logging.LogUtils.getLogger();
+
+    private static long tickCounter = 0;
+    private static long marketTickCounter = 0;
+    private static long wealthTaxCounter = 0;
+    private static long statsSampleCounter = 0;
 
     private GameEvents() {
     }
@@ -66,19 +68,28 @@ public final class GameEvents {
         if (!EconomyRuntime.isRunning()) {
             return;
         }
-        int intervalTicks = MercatusConfig.AUTOSAVE_INTERVAL_SECONDS.get() * 20;
-        if (++tickCounter >= intervalTicks) {
+        try {
+            runPeriodics();
+        } catch (Exception e) {
+            // A failed save or IO hiccup must never kill the server tick loop.
+            LOGGER.error("[Mercatus] periodic task failed", e);
+        }
+    }
+
+    private static void runPeriodics() {
+        long autosaveInterval = MercatusConfig.AUTOSAVE_INTERVAL_SECONDS.get() * 20L;
+        if (++tickCounter >= autosaveInterval) {
             tickCounter = 0;
             EconomyRuntime.flush();
         }
-        int marketInterval = MercatusConfig.marketTickIntervalTicks();
+        long marketInterval = MercatusConfig.marketTickIntervalTicks();
         if (++marketTickCounter >= marketInterval) {
             marketTickCounter = 0;
             EconomyRuntime.advanceTickSeq();
             EconomyRuntime.svc().sampleSupply(EconomyRuntime.tickSeq());
             EconomyRuntime.market().tick();
         }
-        int wealthTaxInterval = MercatusConfig.TAX_WEALTH_INTERVAL_TICKS.get();
+        long wealthTaxInterval = MercatusConfig.TAX_WEALTH_INTERVAL_TICKS.get();
         if (++wealthTaxCounter >= wealthTaxInterval) {
             wealthTaxCounter = 0;
             var result = EconomyRuntime.svc().applyWealthTax(
@@ -86,10 +97,10 @@ public final class GameEvents {
                 MercatusConfig.TAX_WEALTH_BASIS_POINTS.get(),
                 100L /*min levy: 1 major unit*/);
             if (result.accountsLevied() > 0) {
-                com.mercatus.EconomyRuntime.flush();
+                EconomyRuntime.flush();
             }
         }
-        int statsInterval = MercatusConfig.STATS_SAMPLE_INTERVAL_TICKS.get();
+        long statsInterval = MercatusConfig.STATS_SAMPLE_INTERVAL_TICKS.get();
         if (++statsSampleCounter >= statsInterval) {
             statsSampleCounter = 0;
             var svc = EconomyRuntime.svc();
@@ -101,12 +112,7 @@ public final class GameEvents {
                 svc.destroyedByType().values().stream().mapToLong(Long::longValue).sum(),
                 svc.transactionsLastHour(),
                 EconomyRuntime.market().unitsTradedLastHour()));
-            // Persist snapshot history roughly every hour of samples.
-            long size = EconomyRuntime.stats().size();
-            if (size - lastStatsFlushSampleCount >= 60) {
-                lastStatsFlushSampleCount = size;
-                EconomyRuntime.flush();
-            }
+            // Snapshot history persists with every flush (bounded ring file).
         }
     }
 }

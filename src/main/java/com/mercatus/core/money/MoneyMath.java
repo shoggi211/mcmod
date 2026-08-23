@@ -107,7 +107,17 @@ public final class MoneyMath {
 
     /** Subtracts {@code delta} from {@code balance}, rejecting any negative result. */
     public static long checkedSub(long balance, long delta) {
-        long result = balance - delta;
+        if (delta <= 0) {
+            throw new EconomyException(EconomyException.Reason.NON_POSITIVE_AMOUNT,
+                "delta must be positive, got " + delta);
+        }
+        long result;
+        try {
+            result = Math.subtractExact(balance, delta);
+        } catch (ArithmeticException e) {
+            throw new EconomyException(EconomyException.Reason.OVERFLOW,
+                "balance subtraction overflow");
+        }
         if (result < 0) {
             throw new EconomyException(EconomyException.Reason.INSUFFICIENT_FUNDS,
                 "insufficient funds: have " + balance + ", need " + delta);

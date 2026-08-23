@@ -137,20 +137,31 @@ public final class OrderBookService {
             throw new EconomyException(EconomyException.Reason.INSUFFICIENT_FUNDS,
                 "need " + (gross + fee));
         }
-        economy.transfer(buyerId, order.ownerId(), gross, TxType.ORDER_TRADE,
-            "fill sell order #" + orderId, null);
-        if (fee > 0) {
-            economy.withdraw(buyerId, fee, TxType.FEE, "order #" + orderId + " fee", null);
-        }
+
+        // Items first (space pre-checked), then money — compensating on
+        // any money-leg failure by taking the goods straight back.
         int given = buyerView.insert(order.itemId(), want);
-        if (given < want) { // cannot happen post-space-check; keep honest
-            economy.transfer(order.ownerId(), buyerId, order.unitPriceCents() * (long) (want - given),
-                TxType.ORDER_TRADE, "order #" + orderId + " partial refund", null);
+        if (given < 1) {
+            throw new EconomyException(EconomyException.Reason.INSUFFICIENT_SPACE,
+                "could not transfer items");
         }
-        reduceRemaining(orderId, given);
-        markAction(buyerId);
-        return new FillReceipt(orderId, Order.Type.SELL, order.itemId(),
-            given, order.unitPriceCents() * (long) given, feeOn(order.unitPriceCents() * (long) given));
+        try {
+            long tradedGross = order.unitPriceCents() * (long) given;
+            long tradedFee = feeOn(tradedGross);
+            economy.transfer(buyerId, order.ownerId(), tradedGross, TxType.ORDER_TRADE,
+                "fill sell order #" + orderId, null);
+            if (tradedFee > 0) {
+                economy.withdraw(buyerId, tradedFee, TxType.FEE,
+                    "order #" + orderId + " fee", null);
+            }
+            reduceRemaining(orderId, given);
+            markAction(buyerId);
+            return new FillReceipt(orderId, Order.Type.SELL, order.itemId(),
+                given, tradedGross, tradedFee);
+        } catch (EconomyException moneyFailure) {
+            buyerView.extract(order.itemId(), given); // rollback item leg
+            throw moneyFailure;
+        }
     }
 
     /**
@@ -267,7 +278,14 @@ public final class OrderBookService {
     private void persistOrder(Order o) {
         orders.put(o.id(), o);
         nextId = Math.max(nextId, o.id() + 1);
-        repository.saveAll(orders);
+        try {
+            repository.saveAll(orders);
+        } catch (RuntimeException persistenceFailure) {
+            // Roll the phantom order out of memory so escrow claims cannot
+            // survive alongside their compensation (items/money returned).
+            orders.remove(o.id());
+            throw persistenceFailure;
+        }
     }
 
     private void reduceRemaining(long orderId, int filled) {

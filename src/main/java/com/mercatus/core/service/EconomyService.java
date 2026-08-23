@@ -10,6 +10,7 @@ import com.mercatus.core.tx.TxFlow;
 import com.mercatus.core.tx.TxType;
 
 import java.time.Clock;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -56,15 +57,15 @@ public final class EconomyService {
         }
     }
 
-    private static final Set<TxType> CREATION_TYPES = EnumSet.of(
+    private static final Set<TxType> CREATION_TYPES = Collections.unmodifiableSet(EnumSet.of(
         TxType.STARTING_GRANT, TxType.ADMIN_GRANT, TxType.DEPOSIT, TxType.MARKET_SALE,
-        TxType.ORDER_REFUND, TxType.ORDER_PAYOUT);
-    private static final Set<TxType> DESTRUCTION_TYPES = EnumSet.of(
+        TxType.ORDER_REFUND, TxType.ORDER_PAYOUT));
+    private static final Set<TxType> DESTRUCTION_TYPES = Collections.unmodifiableSet(EnumSet.of(
         TxType.ADMIN_TAKE, TxType.WITHDRAWAL, TxType.FEE, TxType.TAX,
-        TxType.LICENSE, TxType.MARKET_PURCHASE, TxType.ORDER_ESCROW);
-    private static final Set<TxType> TRANSFER_TYPES = EnumSet.of(
+        TxType.LICENSE, TxType.MARKET_PURCHASE, TxType.ORDER_ESCROW));
+    private static final Set<TxType> TRANSFER_TYPES = Collections.unmodifiableSet(EnumSet.of(
         TxType.PAYMENT, TxType.SHOP_REVENUE, TxType.SHOP_PURCHASE, TxType.TRANSFER,
-        TxType.ORDER_TRADE);
+        TxType.ORDER_TRADE));
 
     private final AccountRepository accounts;
     private final LedgerRepository ledger;
@@ -101,7 +102,7 @@ public final class EconomyService {
         return settings;
     }
 
-    public void updateSettings(Settings newSettings) {
+    public synchronized void updateSettings(Settings newSettings) {
         this.settings = newSettings;
     }
 
@@ -117,7 +118,7 @@ public final class EconomyService {
             return existing.get();
         }
         Account acc = accounts.getOrCreate(playerId, playerName, now());
-        long grant = settings().startingGrantCents();
+        long grant = Math.min(settings().startingGrantCents(), effectiveCap());
         if (grant > 0) {
             long newBalance = acc.applyCredit(grant, effectiveCap());
             LedgerEntry entry = append(TxType.STARTING_GRANT, TxFlow.CREDIT, acc, null, grant,
@@ -128,24 +129,24 @@ public final class EconomyService {
         return acc;
     }
 
-    public Optional<Account> findAccount(UUID playerId) {
+    public synchronized Optional<Account> findAccount(UUID playerId) {
         return accounts.find(playerId);
     }
 
     /** Resolves an account by exact player name (case-insensitive). */
-    public Optional<Account> findByName(String name) {
+    public synchronized Optional<Account> findByName(String name) {
         String lower = name.toLowerCase();
         return accounts.all().stream()
             .filter(a -> a.name() != null && a.name().toLowerCase().equals(lower))
             .findFirst();
     }
 
-    public long balanceOf(UUID playerId) {
+    public synchronized long balanceOf(UUID playerId) {
         return requireAccount(playerId).balanceCents();
     }
 
     /** Total currency in existence: sum of all balances (overflow fails loudly). */
-    public long totalSupplyCents() {
+    public synchronized long totalSupplyCents() {
         long sum = 0;
         for (Account a : accounts.all()) {
             sum = Math.addExact(sum, a.balanceCents());
@@ -153,21 +154,21 @@ public final class EconomyService {
         return sum;
     }
 
-    public int accountCount() {
+    public synchronized int accountCount() {
         return accounts.count();
     }
 
-    public long ledgerSize() {
+    public synchronized long ledgerSize() {
         return ledger.size();
     }
 
     /** Read-only view of all accounts (for export/audit tooling). */
-    public java.util.Collection<Account> allAccounts() {
+    public synchronized java.util.Collection<Account> allAccounts() {
         return accounts.all();
     }
 
     /** Most recent journal entries, oldest first (bounded). */
-    public List<LedgerEntry> recentLedger(int maxEntries) {
+    public synchronized List<LedgerEntry> recentLedger(int maxEntries) {
         return ledger.tail(Math.min(Math.max(1, maxEntries), 50_000));
     }
 
@@ -205,7 +206,13 @@ public final class EconomyService {
 
     public synchronized WealthTaxResult applyWealthTax(long thresholdCents,
                                                        int basisPoints, long minLevyCents) {
-        if (basisPoints <= 0 || thresholdCents < 0) {
+        if (basisPoints < 0 || basisPoints > 10_000) {
+            throw new IllegalArgumentException("basisPoints out of range: " + basisPoints);
+        }
+        if (minLevyCents < 0) {
+            minLevyCents = 0;
+        }
+        if (basisPoints == 0 || thresholdCents < 0) {
             return new WealthTaxResult(0, 0);
         }
         int levied = 0;
@@ -215,8 +222,14 @@ public final class EconomyService {
             if (excess <= 0) {
                 continue;
             }
-            long levy = excess * basisPoints / 10_000L;
-            if (levy < minLevyCents || a.balanceCents() < levy) {
+            long levy;
+            try {
+                levy = Math.multiplyExact(excess, basisPoints) / 10_000L;
+            } catch (ArithmeticException overflow) {
+                // Absurd excess×rate: fall back to capped-rate computation.
+                levy = excess / 10_000L * Math.min(basisPoints, 1_000_000);
+            }
+            if (levy < minLevyCents || levy > a.balanceCents()) {
                 continue;
             }
             try {
@@ -300,7 +313,9 @@ public final class EconomyService {
             currentMinuteStart = minute;
             return;
         }
-        if (minute != currentMinuteStart) {
+        if (minute > currentMinuteStart) {
+            // Only rotate forward; a backwards clock step must not freeze
+            // stale counts into the window or wipe live buckets.
             long shift = Math.min(minute - currentMinuteStart, minuteBuckets.length);
             for (long s = 0; s < shift; s++) {
                 System.arraycopy(minuteBuckets, 1, minuteBuckets, 0, minuteBuckets.length - 1);
@@ -341,7 +356,7 @@ public final class EconomyService {
     }
 
     /** Currency created since server start, per source type (unmodifiable). */
-    public java.util.Map<TxType, Long> createdByType() {
+    public synchronized java.util.Map<TxType, Long> createdByType() {
         java.util.Map<TxType, Long> out = new java.util.EnumMap<>(TxType.class);
         flows.forEach((t, pair) -> {
             if (pair[0] > 0) {
@@ -352,7 +367,7 @@ public final class EconomyService {
     }
 
     /** Currency destroyed since server start, per sink type (unmodifiable). */
-    public java.util.Map<TxType, Long> destroyedByType() {
+    public synchronized java.util.Map<TxType, Long> destroyedByType() {
         java.util.Map<TxType, Long> out = new java.util.EnumMap<>(TxType.class);
         flows.forEach((t, pair) -> {
             if (pair[1] > 0) {
@@ -448,38 +463,41 @@ public final class EconomyService {
 
         // Payment tax: recipient bears it; destroyed as an explicit TAX sink.
         long tax = paymentTaxOn(cents);
+        long taxLegId = -1L;
         if (tax > 0) {
             long taxedNew = to.applyDebit(tax);
-            ledger.append(new LedgerEntry(LedgerEntry.UNASSIGNED_ID, now,
+            var taxLeg = ledger.append(new LedgerEntry(LedgerEntry.UNASSIGNED_ID, now,
                 TxType.TAX, TxFlow.DEBIT, toId, null, tax, taxedNew,
                 groupId, "payment tax", null));
             recordFlow(TxType.TAX, TxFlow.DEBIT, tax);
+            taxLegId = taxLeg.id();
         }
 
         noteTransaction();
         persistBoth();
-        return new TransactionRecord(groupId, List.of(leg1.id(), leg2.id()), List.of(fromId, toId));
+        List<Long> ids = taxLegId >= 0 ? List.of(leg1.id(), leg2.id(), taxLegId)
+            : List.of(leg1.id(), leg2.id());
+        return new TransactionRecord(groupId, ids, List.of(fromId, toId));
     }
 
     // -------------------------------------------------------------- helpers
 
-    /** Durably persists accounts (if due) + any unflushed journal entries. */
+    /** Durably persists the journal FIRST (write-ahead), then accounts. */
     private void persistBoth() {
-        if (writeThroughAccounts) {
-            accounts.saveAll();
-        } else {
-            accountsDirty = true;
-        }
         ledger.flush();
+        if (writeThroughAccounts || accountsDirty) {
+            accounts.saveAll();
+            accountsDirty = false;
+        }
     }
 
-    /** Durably persists accounts (if due) + any unflushed journal entries. */
+    /** Durably persists the journal FIRST, then accounts. Safe to call anytime. */
     public synchronized void flush() {
+        ledger.flush();
         if (!writeThroughAccounts || accountsDirty) {
             accounts.saveAll();
             accountsDirty = false;
         }
-        ledger.flush();
     }
 
     private LedgerEntry append(TxType type, TxFlow flow, Account primary, Account counterparty,
@@ -531,3 +549,6 @@ public final class EconomyService {
         return clock.millis();
     }
 }
+
+
+

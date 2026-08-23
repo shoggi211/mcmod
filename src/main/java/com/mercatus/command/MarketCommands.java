@@ -38,6 +38,7 @@ public final class MarketCommands {
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(net.minecraft.commands.Commands.literal("market")
+            .requires(src -> EconomyRuntime.isRunning())
             .executes(MarketCommands::list)
             .then(net.minecraft.commands.Commands.literal("list")
                 .executes(ctx -> list(ctx))
@@ -63,9 +64,14 @@ public final class MarketCommands {
 
     public static final SuggestionProvider<CommandSourceStack> GOOD_SUGGESTIONS =
         (ctx, builder) -> {
-            List<String> ids = new ArrayList<>();
-            EconomyRuntime.market().registry().all().forEach(g -> ids.add(g.id()));
-            return SharedSuggestionProvider.suggest(ids, builder);
+            try {
+                List<String> ids = new ArrayList<>();
+                EconomyRuntime.market().registry().all().forEach(g -> ids.add(g.id()));
+                return SharedSuggestionProvider.suggest(ids, builder);
+            } catch (Exception notRunningYet) {
+                // Economy still starting/stopping — offer nothing rather than crash.
+                return com.mojang.brigadier.suggestion.Suggestions.empty();
+            }
         };
 
     // ----------------------------------------------------------------- list
@@ -341,4 +347,5 @@ public final class MarketCommands {
         }
     }
 }
+
 

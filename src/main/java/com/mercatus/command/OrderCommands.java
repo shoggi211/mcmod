@@ -27,6 +27,7 @@ public final class OrderCommands {
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> d) {
         d.register(net.minecraft.commands.Commands.literal("order")
+            .requires(src -> EconomyRuntime.isRunning())
             .executes(OrderCommands::help)
             .then(net.minecraft.commands.Commands.literal("place")
                 .then(net.minecraft.commands.Commands.argument("type", StringArgumentType.word())
@@ -244,3 +245,4 @@ public final class OrderCommands {
         return 0;
     }
 }
+

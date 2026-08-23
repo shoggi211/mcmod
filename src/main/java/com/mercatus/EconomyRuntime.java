@@ -12,7 +12,6 @@ import com.mercatus.core.stats.StatsService;
 import com.mercatus.persist.json.JsonAccountRepository;
 import com.mercatus.persist.json.JsonLedgerRepository;
 import com.mercatus.core.orders.OrderBookService;
-import com.mercatus.core.orders.OrderBookService;
 import com.mercatus.core.region.RegionDef;
 import com.mercatus.core.region.RegionRepository;
 import com.mercatus.persist.json.JsonRegionRepository;
@@ -40,6 +39,7 @@ public final class EconomyRuntime {
     private static volatile ShopService shops;
     private static volatile OrderBookService orders;
     private static volatile StatsService stats;
+    private static volatile com.mercatus.core.stats.StatsHistoryRepository statsHistory;
     /** Mutable region registry (world data); guard all access on itself. */
     private static final Object regionLock = new Object();
     private static volatile java.util.List<RegionDef> regions = java.util.List.of();
@@ -100,6 +100,7 @@ public final class EconomyRuntime {
 
         stats = new StatsService(720,
             new JsonStatsHistoryRepository(dir.resolve("stats_history.json")).load());
+        statsHistory = new JsonStatsHistoryRepository(dir.resolve("stats_history.json"));
 
         RegionRepository regionRepo = new JsonRegionRepository(dir.resolve("regions.json"));
         regions = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(regionRepo.load()));
@@ -115,7 +116,7 @@ public final class EconomyRuntime {
         goods = null;
     }
 
-    /** Flushes wallets, journal, market state, and shop registry. */
+    /** Flushes wallets, journal, market state, shop registry, and stats. */
     public static void flush() {
         EconomyService s = service;
         if (s != null) {
@@ -124,6 +125,11 @@ public final class EconomyRuntime {
         MarketService m = market;
         if (m != null) {
             m.flush();
+        }
+        StatsService st = stats;
+        com.mercatus.core.stats.StatsHistoryRepository repo = statsHistory;
+        if (st != null && repo != null) {
+            repo.saveAll(st.snapshots());
         }
     }
 
@@ -218,5 +224,6 @@ public final class EconomyRuntime {
         return MercatusConfig.currencySymbol() + MoneyMath.toDecimalString(cents);
     }
 }
+
 
 

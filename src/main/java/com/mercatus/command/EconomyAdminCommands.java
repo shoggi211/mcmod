@@ -34,7 +34,8 @@ public final class EconomyAdminCommands {
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("economy")
-            .requires(src -> src.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(src -> src.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)
+                && com.mercatus.EconomyRuntime.isRunning())
             .then(Commands.literal("give")
                 .then(Commands.argument("player", GameProfileArgument.gameProfile())
                     .then(Commands.argument("amount", IntegerArgumentType.integer(1))
@@ -90,6 +91,12 @@ public final class EconomyAdminCommands {
         String goodId = StringArgumentType.getString(ctx, "good").toLowerCase();
         long major = IntegerArgumentType.getInteger(ctx, "majorPrice");
         try {
+            if (com.mercatus.market.MarketController.resolveItem(goodId).isEmpty()
+                    && !EconomyRuntime.market().registry().contains(goodId)) {
+                ctx.getSource().sendFailure(Component.literal(
+                    "Unknown item: " + goodId));
+                return 0;
+            }
             GoodRegistry registry = EconomyRuntime.market().registry();
             String display = registry.find(goodId)
                 .map(GoodRegistry.Good::displayName)
@@ -352,10 +359,7 @@ public final class EconomyAdminCommands {
         String dim = self != null
             ? com.mercatus.market.ShopInteractor.dimensionKey(self)
             : "minecraft:overworld";
-        if (self != null && x == 0 && z == 0) {
-            x = self.getBlockX();
-            z = self.getBlockZ();
-        }
+        if (self != null && x == 0 && z == 0) { /* coords are explicit; no sentinel */ }
         try {
             var def = new com.mercatus.core.region.RegionDef(UUID.randomUUID(), key,
                 dim, x, z, radius);
@@ -485,3 +489,4 @@ public final class EconomyAdminCommands {
         }
     }
 }
+

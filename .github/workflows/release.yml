@@ -27,16 +27,31 @@ jobs:
       - name: Build
         run: ./gradlew build --no-daemon
 
-      - name: Publish to Modrinth, CurseForge, and GitHub Releases
+      - name: Publish to Modrinth
+        if: ${{ secrets.MODRINTH_TOKEN != '' }}
         uses: Kira-NT/mc-publish@v3
         with:
-          # Fill these in after creating the projects (see PUBLISHING.md):
-          modrinth-id: REPLACE_WITH_MODRINTH_PROJECT_ID
+          modrinth-id: REPLACE_WITH_MODRINTH_PROJECT_ID   # see PUBLISHING.md
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          curseforge-id: "0"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          loaders: |
+            neoforge
+          game-versions: |
+            1.21.11
+          environment: server?
+          java: |
+            21
+          retry-attempts: 3
+          retry-delay: 10000
+          fail-mode: fail
+
+      - name: Publish to CurseForge
+        if: ${{ secrets.CURSEFORGE_TOKEN != '' }}
+        uses: Kira-NT/mc-publish@v3
+        with:
+          curseforge-id: "0"                              # see PUBLISHING.md
           curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-
           loaders: |
             neoforge
           game-versions: |

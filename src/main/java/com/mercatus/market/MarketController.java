@@ -48,7 +48,7 @@ public final class MarketController {
                 n += stack.getCount();
             }
         }
-        ItemStack offhand = inv.getItem(inv.getContainerSize() - 1);
+        ItemStack offhand = inv.getItem(Inventory.SLOT_OFFHAND);
         if (isPlain(offhand, item)) {
             n += offhand.getCount();
         }
@@ -61,7 +61,7 @@ public final class MarketController {
         int remaining = qty;
         remaining -= removeFromList(inv.getNonEquipmentItems(), item, remaining);
         if (remaining > 0) {
-            int offhandSlot = inv.getContainerSize() - 1;
+            int offhandSlot = Inventory.SLOT_OFFHAND;
             ItemStack offhand = inv.getItem(offhandSlot);
             if (isPlain(offhand, item)) {
                 int take = Math.min(offhand.getCount(), remaining);
@@ -106,7 +106,7 @@ public final class MarketController {
                 cap += max - stack.getCount();
             }
         }
-        ItemStack offhand = inv.getItem(inv.getContainerSize() - 1);
+        ItemStack offhand = inv.getItem(Inventory.SLOT_OFFHAND);
         if (offhand.isEmpty()) {
             cap += max;
         } else if (isPlain(offhand, item)) {
@@ -140,3 +140,4 @@ public final class MarketController {
         return new EconomyException(EconomyException.Reason.UNKNOWN_GOOD, goodId);
     }
 }
+
