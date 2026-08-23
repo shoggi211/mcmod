@@ -1,5 +1,53 @@
 # Development Log
 
+## 2026-08-23 — Phase 9 complete: simulation harness
+
+### What changed
+- `com.mercatus.sim` (test sources; never ships in the jar):
+  `SimWorld` (deterministic seeded economy + actors: miners, farmers,
+  quarries, builders, merchants with EMA scalping), `Scenarios` A–D drivers
+  with before/after metrics + conservation checkpoints,
+  `SimMain` CLI writing CSV series + summary to `sim-out/`.
+- Gradle task `gradlew sim`.
+- `SimulationScenarioTest`: scenario outcomes locked as CI invariants.
+
+### Findings (the point of Phase 9)
+1. **Quantity vs price response**: with elastic producers anchored at base,
+   demand booms resolve in *quantity* (volume expands) while price returns to
+   the producers' anchor — transient spikes only during pool drain.
+   Documented in ECONOMY_MODEL.md §7.
+2. **Empty-pool rationing**: once a pool hits zero, excess demand fails by
+   availability, collapsing measured volume despite booming demand. Future
+   lever: queue unfilled demand into pressure (Phase 10 candidate).
+3. **Producer discipline matters**: without reserve-price withholding,
+   chronic oversupply walks prices to the floor even when the flow gap is
+   tiny (λ-reversion fights it but equilibrium sits below base). Withholding
+   restores base-price anchoring.
+4. Helicopter grants compress gini (0.27→0.14 in scenario C) while project
+   income under a boom compresses it further (0.098) — measurable inequality
+   levers for admins.
+5. Conservation held across all four scenarios including mid-run shocks.
+
+### Bugs/fixes during development
+- Scenario fixtures initially lacked stone producers and used dumping
+  producers without discipline → misleading results; fixed fixtures and
+  documented semantics rather than changing engine math.
+
+### Tests performed
+118/118 passing (6 new scenario-invariant tests). `gradlew sim` produces
+interpretable summaries for all scenarios (~20s total).
+
+### Known problems / notes
+- Sim uses fixed wall-clock (deterministic); hour-windows therefore rely on
+  explicit clock injection per service — handled via mutable clocks.
+- Actors are deliberately simple; richer strategies can be added per role.
+
+### Next steps
+- Phase 10: localization/lang files, GUI screens (wallet/market), performance
+  pass, final exploit review, publishing assets (icon/screenshots).
+
+---
+
 ## 2026-08-23 — Phase 8 complete: regional markets
 
 ### What changed

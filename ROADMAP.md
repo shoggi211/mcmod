@@ -59,9 +59,11 @@ Incremental phases. Each phase ships buildable, tested code.
   region, `/economy region create|remove|list` (persisted to regions.json),
   region-aware `/market` with region label in listings.
 
-- **Phase 9 — Simulation harness**
-  Headless actor simulation (miners/farmers/builders/merchants) running
-  scenarios A–D to tune elasticity/reversion constants.
+- **Phase 9 — Simulation harness** ✅
+  `gradlew sim` + `SimulationScenarioTest`: deterministic actor world
+  (miners/farmers/quarries/builders/merchants) running scenarios A–D.
+  Findings fed back into ECONOMY_MODEL.md §7 (quantity-vs-price response,
+  empty-pool rationing, producer discipline).
 
 - **Phase 10 — Polish, optimization, exploit hardening pass**
 

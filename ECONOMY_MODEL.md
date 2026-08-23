@@ -75,10 +75,30 @@ loop requested, fully deterministic.
 3. Closed-form, branch-free, allocation-free evaluation → trivially cheap.
 4. Mean reversion composes cleanly in log space (linear decay of exponent).
 
-## 6. Future extensions (architecture already supports)
+## 7. Quantity vs price response (finding from Phase 9 simulation)
 
-- Regional markets: same model per region key; arbitrage emerges from
-  divergent stocks. Region = string key now; binding rules come in Phase 8.
+With elastic producers (who sell whenever price ≥ their reserve), a
+sustained demand boom resolves mostly in **quantity**: the pool drains
+(transient price spike toward the ceiling), then reversion relaxes pressure
+while producer inflow rations buyers — long-run price settles near the
+producers' anchor and *volume* carries the boom. Sustained high prices
+require either constrained supply or producers who withhold below reserve
+(producer discipline), which is what makes mean-reversion recovery work for
+goods like iron. Scenario B in the simulation harness pins this behavior.
+
+**Known limitation (Phase 9 finding):** once a pool is empty, further excess
+demand rations buyers by *availability*, not price — consumer buy attempts
+fail outright, so measured trade volume drops even under booming demand.
+A future tuning lever: let clamped-ceiling prices keep rising in effect (e.g.
+queue unfilled demand into pressure) or add reservation mechanics, so
+shortages ration by price instead of luck-of-timing.
+
+goods like iron. Scenario B in the simulation harness pins this behavior.
+
+## 8. Future extensions (architecture already supports)
+
+- Regional markets: ✅ shipped (Phase 8) — per-region keys, arbitrage from
+  divergent stocks.
 - NPC merchants: read/write the same market state with configurable spread.
 - Events: temporary multipliers applied as ordered, named modifiers with
   expiry ticks — pure functions over current price, no RNG.

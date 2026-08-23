@@ -1,0 +1,32 @@
+=== A_mining_boom ===
+iron price   before/after event: 415 / 312 minor
+stone price  before/after event: 22 / 8 minor
+volume after event (units): 185244
+supply start/end: 159988133 / 158517641 minor
+final gini: 0.273 | top-quintile: 35.9%
+conservation held: true
+
+=== B_construction_boom ===
+iron price   before/after event: 415 / 313 minor
+stone price  before/after event: 22 / 8 minor
+volume after event (units): 106203
+supply start/end: 159988133 / 278910367 minor
+final gini: 0.098 | top-quintile: 25.1%
+conservation held: true
+
+=== C_inflation ===
+iron price   before/after event: 415 / 313 minor
+stone price  before/after event: 22 / 4 minor
+volume after event (units): 106140
+supply start/end: 159988133 / 174926844 minor
+final gini: 0.141 | top-quintile: 27.4%
+conservation held: true
+
+=== D_crash ===
+iron price   before/after event: 415 / 287 minor
+stone price  before/after event: 22 / 8 minor
+volume after event (units): 86124
+supply start/end: 159988133 / 159207393 minor
+final gini: 0.111 | top-quintile: 25.8%
+conservation held: true
+

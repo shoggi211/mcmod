@@ -72,21 +72,34 @@ regeneration). Selling floods → price sags; buying drains → price climbs;
 stopping activity → prices recover. See ECONOMY_MODEL.md.
 
 ### Data & config
-- Wallets + journal + markets: `<world>/data/mercatus/`
-  (`accounts.json`, `ledger.jsonl`, `markets.json`)
+- Wallets + journal + markets + shops + orders + regions: `<world>/data/mercatus/`
 - Config: `config/mercatus-server.toml` — currency name/symbol, starting
   balance, caps, autosave, elasticity, floor/ceiling multipliers, smoothing,
-  reversion half-life, fee %, max units/trade, initial pools, custom goods.
+  reversion half-life, fee %, max units/trade, initial pools, custom goods,
+  taxes, shop fees/licenses, order limits.
 
 ### Design docs
 - ARCHITECTURE.md — layers, money model, security posture
 - ECONOMY_MODEL.md — deterministic pricing mathematics
+- RESEARCH_UX.md — chat UI capabilities & decisions
 - DEVELOPMENT_LOG.md — what changed and why, per session
+
+### Simulation harness
+
+```text
+gradlew sim
+```
+
+Runs scenarios A–D (mining boom, construction boom, inflation injection,
+income crash) headlessly against the real core engine with deterministic
+actor populations (miners, farmers, quarries, builders, merchants). Writes
+per-scenario CSV time series + `summary.txt` to `sim-out/`. The scenario
+outcome invariants are also enforced as unit tests (`SimulationScenarioTest`),
+so tuning changes that break a feedback loop fail CI.
 
 ### Building / testing
 ```text
 gradlew build      # compile + jar
 gradlew test       # core economy test suite (no Minecraft launch needed)
+gradlew sim        # headless economy simulations → sim-out/
 ```
-
-Requires JDK 21+ (toolchain auto-provisioned).

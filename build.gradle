@@ -86,3 +86,11 @@ tasks.named('test', Test).configure {
         exceptionFormat 'full'
     }
 }
+
+/** Runs the headless economy simulations: gradlew sim */
+tasks.register('sim', JavaExec) {
+    group = 'verification'
+    description = 'Runs scenarios A–D of the economy simulation and writes CSV reports to sim-out/.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mercatus.sim.SimMain'
+}
