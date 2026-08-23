@@ -1,5 +1,45 @@
 # Development Log
 
+## 2026-08-23 — Phase 8 complete: regional markets
+
+### What changed
+- Core (`com.mercatus.core.region`): `RegionDef` (circular zone, per-dimension,
+  'global' reserved) with pure `resolve()` — nearest containing region by
+  center distance, else global; `RegionRepository`.
+- `MarketService` regionalized via `region|goodId` composite state keys.
+  Back-compat overloads keep the old signatures operating on the global book;
+  tick() iterates every region's states unchanged. New: `quote/sell/buy/
+  trendPct/stateOf/adminSetPool(region, …)` and regional `topTraded`.
+- Migration: `JsonMarketStateRepository.load` maps legacy bare-itemId keys to
+  `global|itemId`; composite keys round-trip untouched (tested).
+- Runtime: region registry loaded from `regions.json`, mutations persisted
+  immediately; `RegionDef.resolve` used by `/market` via player position
+  (raycast-free, position-based).
+- Commands: `/economy region create [at-player]|remove|list`; `/market list`
+  header and info now show the active region.
+
+### Design notes
+- Pools are per-region, so arbitrage requires physically moving goods —
+  exactly the transport gameplay requested in spec §13. Shops/order book stay
+  global for MVP; regional shops are a natural follow-up using the same keys.
+- Region data lives in the world save (not TOML): regions are world-specific.
+
+### Tests performed
+112/112 passing. New RegionMarketTest (6): nearest-containing resolution +
+dimension/global fallbacks, independent pressure/pool divergence between
+regions, independent trend sampling, regional vs global topTraded aggregation,
+legacy-key migration + composite round-trip persistence.
+
+### Known problems / notes
+- Overlapping zones resolve by center proximity; document spacing guidance.
+- Dormant region data remains in markets.json after /region remove (harmless).
+
+### Next steps
+- Phase 9: headless simulation harness (miners/farmers/builders/merchants)
+  running scenarios A–D to tune elasticity/reversion constants.
+
+---
+
 ## 2026-08-23 — Phase 7 complete: statistics deepening + admin tooling
 
 ### What changed

@@ -46,9 +46,17 @@ public class JsonMarketStateRepository implements MarketStateRepository {
             return;
         }
         for (Map.Entry<String, MarketState.Snapshot> en : raw.entrySet()) {
-            MarketState st = new MarketState(en.getKey(), 0L);
+            String key = en.getKey();
+            // Pre-Phase-8 files keyed states by bare itemId; those belong to
+            // the global market under region|good composite keys.
+            if (!key.contains("|")) {
+                key = "global|" + key;
+            }
+            int sep = key.indexOf('|');
+            String goodId = key.substring(sep + 1);
+            MarketState st = new MarketState(goodId, 0L);
             st.restore(en.getValue());
-            into.put(en.getKey(), st);
+            into.put(key, st);
         }
     }
 

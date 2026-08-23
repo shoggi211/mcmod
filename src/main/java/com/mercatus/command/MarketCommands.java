@@ -70,6 +70,16 @@ public final class MarketCommands {
 
     // ----------------------------------------------------------------- list
 
+    private static String regionOf(CommandContext<CommandSourceStack> ctx) {
+        var src = ctx.getSource().getEntity();
+        if (src instanceof ServerPlayer p) {
+            return com.mercatus.core.region.RegionDef.resolve(EconomyRuntime.regions(),
+                com.mercatus.market.ShopInteractor.dimensionKey(p),
+                p.getBlockX(), p.getBlockZ());
+        }
+        return com.mercatus.core.market.MarketService.GLOBAL;
+    }
+
     private static int list(CommandContext<CommandSourceStack> ctx) {
         MarketService market = EconomyRuntime.market();
         List<GoodRegistry.Good> all = new ArrayList<>(market.registry().all());
@@ -79,11 +89,13 @@ public final class MarketCommands {
         page = Math.min(page, pages);
 
         MutableComponent out = MarketChatUi.header("Market");
-        out.append(Component.literal(" " + all.size() + " goods\n").withStyle(ChatFormatting.DARK_GRAY));
+        out.append(Component.literal(" " + all.size() + " goods — region: "
+            + regionOf(ctx) + "\n").withStyle(ChatFormatting.DARK_GRAY));
         int start = (page - 1) * LIST_PAGE_SIZE;
+        String region = regionOf(ctx);
         for (int i = start; i < Math.min(all.size(), start + LIST_PAGE_SIZE); i++) {
             GoodRegistry.Good g = all.get(i);
-            appendRow(market, g, out);
+            appendRow(market, region, g, out);
             if (i < Math.min(all.size(), start + LIST_PAGE_SIZE) - 1) {
                 out.append(Component.literal("\n"));
             }
@@ -100,9 +112,9 @@ public final class MarketCommands {
         return 1;
     }
 
-    private static void appendRow(MarketService market, GoodRegistry.Good g,
-                                  MutableComponent out) {
-        MarketService.Quote q = market.quote(g.id()).orElse(null);
+    private static void appendRow(MarketService market, String region,
+                                  GoodRegistry.Good g, MutableComponent out) {
+        MarketService.Quote q = market.quote(region, g.id()).orElse(null);
         if (q == null) {
             return;
         }
@@ -118,7 +130,7 @@ public final class MarketCommands {
             .append(Component.literal("  pool " + q.poolCount())
                 .withStyle(ChatFormatting.DARK_GRAY))
             .append(Component.literal("  "))
-            .append(MarketChatUi.trend(market.trendPct(g.id())));
+            .append(MarketChatUi.trend(market.trendPct(region, g.id())));
     }
 
     // ----------------------------------------------------------------- info
@@ -131,8 +143,9 @@ public final class MarketCommands {
             ctx.getSource().sendFailure(Component.literal("Unknown good: " + goodId));
             return 0;
         }
-        MarketService.Quote q = market.quote(goodId).orElseThrow();
-        MarketState st = market.stateOf(goodId).orElse(null);
+        MarketService.Quote q = market.quote(regionOf(ctx), goodId).orElseThrow();
+        String region = regionOf(ctx);
+        MarketState st = market.stateOf(region, goodId).orElse(null);
         var itemOpt = MarketController.resolveItem(goodId);
 
         MutableComponent out = Component.empty()
@@ -167,7 +180,7 @@ public final class MarketCommands {
                 .withStyle(ChatFormatting.GRAY);
         }
         out.append(Component.literal("Trend:        ").withStyle(ChatFormatting.DARK_GRAY))
-            .append(MarketChatUi.trend(market.trendPct(goodId)));
+            .append(MarketChatUi.trend(market.trendPct(region, goodId)));
 
         ctx.getSource().sendSuccess(() -> out.withStyle(s -> s
             .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(
@@ -182,7 +195,7 @@ public final class MarketCommands {
 
         List<Mover> movers = new ArrayList<>();
         for (GoodRegistry.Good g : market.registry().all()) {
-            market.trendPct(g.id()).ifPresent(p -> movers.add(new Mover(g.id(), p)));
+            market.trendPct(regionOf(ctx), g.id()).ifPresent(p -> movers.add(new Mover(g.id(), p)));
         }
         movers.sort((a, b) -> Double.compare(b.pct(), a.pct()));
 
@@ -269,7 +282,7 @@ public final class MarketCommands {
             return 0;
         }
         try {
-            MarketService.TradeReceipt r = EconomyRuntime.market().buy(player.getUUID(), goodId, qty);
+            MarketService.TradeReceipt r = EconomyRuntime.market().buy(player.getUUID(), regionOf(ctx), goodId, qty);
             ctx.getSource().sendSuccess(() -> Component.literal(
                 "Bought " + qty + " x " + goodId + " for "
                     + EconomyRuntime.format(r.playerTotalCents())
@@ -309,7 +322,7 @@ public final class MarketCommands {
             return 0;
         }
         try {
-            MarketService.TradeReceipt r = EconomyRuntime.market().sell(player.getUUID(), goodId, qty);
+            MarketService.TradeReceipt r = EconomyRuntime.market().sell(player.getUUID(), regionOf(ctx), goodId, qty);
             int removed = MarketController.removeSellable(player, item, qty);
             if (removed < qty) {
                 // Impossible on the server thread after the count check; fail loudly.
@@ -328,3 +341,4 @@ public final class MarketCommands {
         }
     }
 }
+

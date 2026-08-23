@@ -138,21 +138,37 @@ public final class MarketService {
 
     // ------------------------------------------------------------- accessors
 
+    /** Reserved region key for the default worldwide market. */
+    public static final String GLOBAL = "global";
+
+    static String key(String region, String goodId) {
+        return region + "|" + goodId;
+    }
+
     public synchronized Optional<MarketState> stateOf(String goodId) {
-        return Optional.ofNullable(states.get(goodId));
+        return stateOf(GLOBAL, goodId);
+    }
+
+    public synchronized Optional<MarketState> stateOf(String region, String goodId) {
+        return Optional.ofNullable(states.get(key(region, goodId)));
     }
 
     public synchronized Map<String, MarketState> statesView() {
         return new LinkedHashMap<>(states);
     }
 
-    /** Current one-unit quote without mutating anything. */
+    /** Current one-unit quote without mutating anything (global market). */
     public synchronized Optional<Quote> quote(String goodId) {
+        return quote(GLOBAL, goodId);
+    }
+
+    /** Current one-unit quote in a specific region. */
+    public synchronized Optional<Quote> quote(String region, String goodId) {
         GoodRegistry.Good good = registry.find(goodId).orElse(null);
         if (good == null) {
             return Optional.empty();
         }
-        MarketState st = stateFor(good);
+        MarketState st = stateFor(region, good);
         long mid = unitPrice(st, 0);
         long fee = feeOn(mid);
         return Optional.of(new Quote(goodId, mid, mid + fee, Math.max(1, mid - fee),
@@ -165,10 +181,17 @@ public final class MarketService {
      * caller AFTER this call succeeds (single-threaded contract).
      */
     public synchronized TradeReceipt sell(java.util.UUID playerId, String goodId, int units) {
+        return sell(playerId, GLOBAL, goodId, units);
+    }
+
+    /** Region-aware variant: trades against {@code region}'s book and pool. */
+    public synchronized TradeReceipt sell(java.util.UUID playerId, String region,
+                                          String goodId, int units) {
+        requireCreationRegion(region);
         checkCooldown(playerId);
         GoodRegistry.Good good = requireGood(goodId);
         validateUnits(units);
-        MarketState st = stateFor(good);
+        MarketState st = stateFor(region, good);
 
         long gross = 0, fees = 0, first = 0, last = 0;
         for (int i = 0; i < units; i++) {
@@ -200,10 +223,17 @@ public final class MarketService {
      * on the server thread after a space pre-check).
      */
     public synchronized TradeReceipt buy(java.util.UUID playerId, String goodId, int units) {
+        return buy(playerId, GLOBAL, goodId, units);
+    }
+
+    /** Region-aware variant: trades against {@code region}'s book and pool. */
+    public synchronized TradeReceipt buy(java.util.UUID playerId, String region,
+                                         String goodId, int units) {
+        requireCreationRegion(region);
         checkCooldown(playerId);
         GoodRegistry.Good good = requireGood(goodId);
         validateUnits(units);
-        MarketState st = stateFor(good);
+        MarketState st = stateFor(region, good);
 
         if (st.getPoolCount() < units) {
             throw new EconomyException(EconomyException.Reason.INSUFFICIENT_POOL,
@@ -275,29 +305,57 @@ public final class MarketService {
      * enough history exists.
      */
     public synchronized Optional<Double> trendPct(String goodId) {
-        MarketState st = states.get(goodId);
+        return trendPct(GLOBAL, goodId);
+    }
+
+    /** Trend (% change) in a specific region. */
+    public synchronized Optional<Double> trendPct(String region, String goodId) {
+        MarketState st = states.get(key(region, goodId));
         if (st == null) {
             return Optional.empty();
         }
         return st.history().changePct(settings.trendWindowTicks(), tickSeq);
     }
 
-    /** Lifetime traded units per good, highest first. */
+    /** Lifetime traded units per good, highest first (global aggregate). */
     public synchronized java.util.List<Map.Entry<String, Long>> topTraded(int limit) {
-        java.util.List<Map.Entry<String, Long>> list = new java.util.ArrayList<>();
-        states.forEach((id, st) -> list.add(Map.entry(id,
-            st.getVolumeSoldUnits() + st.getVolumeBoughtUnits())));
+        Map<String, Long> summed = new LinkedHashMap<>();
+        for (Map.Entry<String, MarketState> en : states.entrySet()) {
+            String goodId = en.getValue().getGoodId();
+            long vol = en.getValue().getVolumeSoldUnits() + en.getValue().getVolumeBoughtUnits();
+            summed.merge(goodId, vol, Long::sum);
+        }
+        java.util.List<Map.Entry<String, Long>> list = new java.util.ArrayList<>(summed.entrySet());
         list.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
         return list.subList(0, Math.min(limit, list.size()));
     }
 
-    /** Admin tool: directly set pool liquidity (item-side only). */
+    /** Regional variant: volumes within one region only. */
+    public synchronized java.util.List<Map.Entry<String, Long>> topTraded(String region,
+                                                                          int limit) {
+        String prefix = key(region, "");
+        return states.entrySet().stream()
+            .filter(e -> e.getKey().startsWith(prefix))
+            .sorted((a, b) -> Long.compare(
+                b.getValue().getVolumeSoldUnits() + b.getValue().getVolumeBoughtUnits(),
+                a.getValue().getVolumeSoldUnits() + a.getValue().getVolumeBoughtUnits()))
+            .limit(limit)
+            .map(e -> Map.entry(e.getValue().getGoodId(),
+                e.getValue().getVolumeSoldUnits() + e.getValue().getVolumeBoughtUnits()))
+            .toList();
+    }
+
+    /** Admin tool: directly set pool liquidity (item-side only, global). */
     public synchronized void adminSetPool(String goodId, long newCount) {
+        adminSetPool(GLOBAL, goodId, newCount);
+    }
+
+    public synchronized void adminSetPool(String region, String goodId, long newCount) {
         GoodRegistry.Good good = requireGood(goodId);
         if (newCount < 0) {
             throw new EconomyException(EconomyException.Reason.INVALID_AMOUNT, "negative pool");
         }
-        MarketState st = stateFor(good);
+        MarketState st = stateFor(region, good);
         st.adminAdjustPool(newCount - st.getPoolCount(), now());
         persist();
     }
@@ -376,13 +434,20 @@ public final class MarketService {
         lastTradeAt.put(playerId, now());
     }
 
-    private MarketState stateFor(GoodRegistry.Good good) {
-        return states.computeIfAbsent(good.id(),
+    private MarketState stateFor(String region, GoodRegistry.Good good) {
+        return states.computeIfAbsent(key(region, good.id()),
             id -> {
-                MarketState created = new MarketState(id, now());
+                MarketState created = new MarketState(good.id(), now());
                 created.adminAdjustPool(settings.initialPoolUnits(), now());
                 return created;
             });
+    }
+
+    /** Regions must be non-blank; 'global' is the default book. */
+    private void requireCreationRegion(String region) {
+        if (region == null || region.isBlank()) {
+            throw new EconomyException(EconomyException.Reason.INVALID_AMOUNT, "blank region");
+        }
     }
 
     // MarketState mutators used by the trade loop are package-private on the state itself.

@@ -52,8 +52,12 @@ Incremental phases. Each phase ships buildable, tested code.
   `/economy history`, `/economy export` (RFC-4180 CSV: accounts / ledger tail /
   snapshots), `/economy audit <player>` for exploit investigation.
 
-- **Phase 8 — Regional markets**
-  Region-keyed market instances, transport/arbitrage gameplay.
+- **Phase 8 — Regional markets** ✅
+  Region-keyed market instances (`region|good` composite state keys, legacy-key
+  migration), geometric zone resolution (nearest containing circle per
+  dimension, global fallback), independent pools/pressure/history/trends per
+  region, `/economy region create|remove|list` (persisted to regions.json),
+  region-aware `/market` with region label in listings.
 
 - **Phase 9 — Simulation harness**
   Headless actor simulation (miners/farmers/builders/merchants) running

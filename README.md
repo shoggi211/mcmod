@@ -4,26 +4,33 @@ A deterministic, server-authoritative economy mod for Minecraft **1.21.11**
 (NeoForge 21.11.x). No AI, no ML, no external services — every economic
 outcome follows from configured rules and real player activity.
 
-## Status: Phase 7 (statistics deepening + admin tooling)
+## Status: Phase 8 (regional markets)
 
-Full analytics stack: live stats, persisted snapshot history with derived
-rates, wealth distribution, CSV export for external analysis, per-player
-audit trail.
+The full economy — market, shops, orders, taxation, analytics — plus
+**regional markets**: declared geographic zones whose books and pools move
+independently, creating transport-and-arbitrage gameplay.
+
+### Regional economies
+- Ops create zones: `/economy region create <key> [<x> <z>] <radius>`
+  (standing where the center should be), `… remove <key>`, `… list`.
+- Inside a zone, `/market` trades against that region's own pressure, pool,
+  price history, and trends; outside all zones you use the **global** market.
+- Dump iron at your mining outpost → iron gets cheap *there* while farms stay
+  expensive → haul goods between regions for profit.
+- Region definitions live in `<world>/data/mercatus/regions.json`; pre-region
+  market data automatically belongs to the global book.
 
 ### Commands
 | Command | Description |
 |---|---|
 | `/money`, `/balance` | Show your balance |
 | `/pay <player> <amount>` | Transfer money (payment tax applies above threshold) |
-| `/market …` | Server market: list / info / top / buy / sell |
+| `/market …` | Server market (region-aware): list / info / top / buy / sell |
 | `/shop …` | Player shops: create / buy / sell / info / price / remove / list |
-| `/order …` | Order book: place / list / mine / fill / cancel |
-| `/economy stats` | Supply, created/destroyed, hourly txns + market volume, supply trend, movers (op 2) |
-| `/economy history <count>` | Recent snapshot table (supply, flows, activity) (op 2) |
-| `/economy wealth` | Mean/median/top-5/quintile shares (op 2) |
-| `/economy tax` | Tax configuration + totals (op 2) |
-| `/economy export` | CSV export: accounts, ledger tail, snapshot history → `<world>/data/mercatus/export/` (op 2) |
-| `/economy audit <player>` | Recent ledger entries touching a player — exploit investigation (op 2) |
+| `/order …` | Global order book: place / list / mine / fill / cancel |
+| `/economy stats` / `history` / `wealth` / `tax` | Analytics (op 2) |
+| `/economy export` / `audit <player>` | CSV export / player ledger audit (op 2) |
+| `/economy region …` | Create/remove/list market regions (op 2) |
 | `/economy give\|take\|set`, `/economy setbaseprice`, `/economy marketpool`, `/economy reload` | Admin tools (op 2) |
 
 ### Statistics internals

@@ -15,10 +15,12 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.server.players.NameAndId;
 
 import java.util.Collection;
+import java.util.UUID;
 
 /**
  * Operator commands under /economy (gamemaster permission level, vanilla op 2).
@@ -56,6 +58,17 @@ public final class EconomyAdminCommands {
             .then(Commands.literal("audit")
                 .then(Commands.argument("player", GameProfileArgument.gameProfile())
                     .executes(EconomyAdminCommands::audit)))
+            .then(Commands.literal("region")
+                .then(Commands.literal("list").executes(EconomyAdminCommands::regionList))
+                .then(Commands.literal("create")
+                    .then(Commands.argument("key", StringArgumentType.word())
+                        .then(Commands.argument("x", IntegerArgumentType.integer())
+                            .then(Commands.argument("z", IntegerArgumentType.integer())
+                                .then(Commands.argument("radius", IntegerArgumentType.integer(2))
+                                    .executes(EconomyAdminCommands::regionCreate))))))
+                .then(Commands.literal("remove")
+                    .then(Commands.argument("key", StringArgumentType.word())
+                        .executes(EconomyAdminCommands::regionRemove))))
             .then(Commands.literal("setbaseprice")
                 .then(Commands.argument("good", StringArgumentType.word())
                     .suggests(MarketCommands.GOOD_SUGGESTIONS)
@@ -321,6 +334,68 @@ public final class EconomyAdminCommands {
                 .append(EconomyRuntime.format(e.amountCents()))
                 .append(" → balance ").append(EconomyRuntime.format(e.resultingBalanceCents()))
                 .append("  \"").append(e.memo()).append("\"\n");
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
+        return 1;
+    }
+
+    // ---------------------------------------------------------------- regions
+
+    /** Creates a region around the executing player when coords are relative. */
+    private static int regionCreate(CommandContext<CommandSourceStack> ctx)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        String key = StringArgumentType.getString(ctx, "key").toLowerCase();
+        long x = IntegerArgumentType.getInteger(ctx, "x");
+        long z = IntegerArgumentType.getInteger(ctx, "z");
+        double radius = IntegerArgumentType.getInteger(ctx, "radius");
+        ServerPlayer self = ctx.getSource().getEntity() instanceof ServerPlayer p ? p : null;
+        String dim = self != null
+            ? com.mercatus.market.ShopInteractor.dimensionKey(self)
+            : "minecraft:overworld";
+        if (self != null && x == 0 && z == 0) {
+            x = self.getBlockX();
+            z = self.getBlockZ();
+        }
+        try {
+            var def = new com.mercatus.core.region.RegionDef(UUID.randomUUID(), key,
+                dim, x, z, radius);
+            EconomyRuntime.addRegion(def);
+            final long fx = x, fz = z;
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                "Region '" + key + "' created in " + dim
+                    + " at " + fx + ", " + fz + " r=" + radius
+                    + ". Market trades inside it now use their own book."), true);
+            return 1;
+        } catch (IllegalArgumentException e) {
+            ctx.getSource().sendFailure(Component.literal(e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int regionRemove(CommandContext<CommandSourceStack> ctx) {
+        String key = StringArgumentType.getString(ctx, "key");
+        if (EconomyRuntime.removeRegion(key)) {
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                "Region '" + key + "' removed. Its market data remains but is dormant."),
+                true);
+            return 1;
+        }
+        ctx.getSource().sendFailure(Component.literal("Unknown region: " + key));
+        return 0;
+    }
+
+    private static int regionList(CommandContext<CommandSourceStack> ctx) {
+        var regions = EconomyRuntime.regions();
+        if (regions.isEmpty()) {
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                "No regions defined — the whole world uses the global market."), false);
+            return 1;
+        }
+        StringBuilder sb = new StringBuilder("Regions:\n");
+        for (var r : regions) {
+            sb.append(" ").append(r.regionKey()).append(" @ ").append(r.dimensionKey())
+                .append(" (").append(r.x()).append(", ").append(r.z())
+                .append(") r=").append(r.radius()).append('\n');
         }
         ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
         return 1;

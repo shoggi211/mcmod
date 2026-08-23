@@ -12,6 +12,10 @@ import com.mercatus.core.stats.StatsService;
 import com.mercatus.persist.json.JsonAccountRepository;
 import com.mercatus.persist.json.JsonLedgerRepository;
 import com.mercatus.core.orders.OrderBookService;
+import com.mercatus.core.orders.OrderBookService;
+import com.mercatus.core.region.RegionDef;
+import com.mercatus.core.region.RegionRepository;
+import com.mercatus.persist.json.JsonRegionRepository;
 import com.mercatus.persist.json.JsonMarketStateRepository;
 import com.mercatus.persist.json.JsonOrderRepository;
 import com.mercatus.persist.json.JsonStatsHistoryRepository;
@@ -36,6 +40,9 @@ public final class EconomyRuntime {
     private static volatile ShopService shops;
     private static volatile OrderBookService orders;
     private static volatile StatsService stats;
+    /** Mutable region registry (world data); guard all access on itself. */
+    private static final Object regionLock = new Object();
+    private static volatile java.util.List<RegionDef> regions = java.util.List.of();
     private static volatile Path dataDir;
     /** Shared monotonic market-tick sequence; advanced by the tick handler. */
     private static volatile long marketTickSeq = 0;
@@ -91,6 +98,9 @@ public final class EconomyRuntime {
 
         stats = new StatsService(720,
             new JsonStatsHistoryRepository(dir.resolve("stats_history.json")).load());
+
+        RegionRepository regionRepo = new JsonRegionRepository(dir.resolve("regions.json"));
+        regions = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(regionRepo.load()));
     }
 
     public static void stop() {
@@ -158,6 +168,43 @@ public final class EconomyRuntime {
             throw new IllegalStateException("economy not started");
         }
         return s;
+    }
+
+    // ------------------------------------------------------------ regions
+
+    public static java.util.List<RegionDef> regions() {
+        return regions;
+    }
+
+    public static RegionDef findRegion(String regionKey) {
+        synchronized (regionLock) {
+            return regions.stream()
+                .filter(r -> r.regionKey().equalsIgnoreCase(regionKey))
+                .findFirst().orElse(null);
+        }
+    }
+
+    public static void addRegion(RegionDef def) {
+        synchronized (regionLock) {
+            java.util.List<RegionDef> next = new java.util.ArrayList<>(regions);
+            next.removeIf(r -> r.regionKey().equalsIgnoreCase(def.regionKey()));
+            next.add(def);
+            regions = java.util.Collections.unmodifiableList(next);
+            new JsonRegionRepository(dataDir.resolve("regions.json")).saveAll(next);
+        }
+    }
+
+    /** @return true when a region was removed. */
+    public static boolean removeRegion(String regionKey) {
+        synchronized (regionLock) {
+            java.util.List<RegionDef> next = new java.util.ArrayList<>(regions);
+            boolean removed = next.removeIf(r -> r.regionKey().equalsIgnoreCase(regionKey));
+            if (removed) {
+                regions = java.util.Collections.unmodifiableList(next);
+                new JsonRegionRepository(dataDir.resolve("regions.json")).saveAll(next);
+            }
+            return removed;
+        }
     }
 
     public static boolean isRunning() {
