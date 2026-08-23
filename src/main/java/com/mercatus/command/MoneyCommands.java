@@ -92,6 +92,7 @@ public final class MoneyCommands {
             case UNKNOWN_ACCOUNT -> "Unknown account.";
             case UNKNOWN_GOOD -> "Unknown good.";
             case INSUFFICIENT_POOL -> "Not enough stock in the market pool.";
+            case RATE_LIMITED -> "You're trading too fast — slow down a moment.";
             case DUPLICATE_IDEMPOTENCY_KEY -> "Duplicate transaction.";
         };
         source.sendFailure(Component.literal(msg));

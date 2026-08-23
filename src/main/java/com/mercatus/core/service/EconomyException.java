@@ -17,6 +17,7 @@ public class EconomyException extends RuntimeException {
         UNKNOWN_ACCOUNT,
         UNKNOWN_GOOD,
         INSUFFICIENT_POOL,
+        RATE_LIMITED,
         DUPLICATE_IDEMPOTENCY_KEY
     }
 

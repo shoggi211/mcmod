@@ -10,39 +10,45 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
-import com.mojang.brigadier.suggestion.Suggestions;
-import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * Player-facing market commands. All authoritative decisions happen in the
- * core MarketService on the server thread; this layer only moves items and
- * renders feedback.
+ * core MarketService on the server thread; this layer moves items and renders
+ * the rich chat UI (see RESEARCH_UX.md).
  */
 public final class MarketCommands {
 
     private static final int LIST_PAGE_SIZE = 8;
+
+    /** Good id + trend % over the window (used by /market top). */
+    private record Mover(String id, double pct) { }
 
     private MarketCommands() {
     }
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(net.minecraft.commands.Commands.literal("market")
+            .executes(MarketCommands::list)
             .then(net.minecraft.commands.Commands.literal("list")
-                .executes(MarketCommands::list)
+                .executes(ctx -> list(ctx))
                 .then(net.minecraft.commands.Commands.argument("page", IntegerArgumentType.integer(1))
-                    .executes(ctx -> list(ctx))))
+                    .executes(MarketCommands::list)))
             .then(net.minecraft.commands.Commands.literal("info")
                 .then(net.minecraft.commands.Commands.argument("good", StringArgumentType.word())
                     .suggests(GOOD_SUGGESTIONS)
                     .executes(MarketCommands::info)))
+            .then(net.minecraft.commands.Commands.literal("top")
+                .executes(MarketCommands::top))
             .then(net.minecraft.commands.Commands.literal("buy")
                 .then(net.minecraft.commands.Commands.argument("good", StringArgumentType.word())
                     .suggests(GOOD_SUGGESTIONS)
@@ -67,28 +73,52 @@ public final class MarketCommands {
     private static int list(CommandContext<CommandSourceStack> ctx) {
         MarketService market = EconomyRuntime.market();
         List<GoodRegistry.Good> all = new ArrayList<>(market.registry().all());
-        all.sort((a, b) -> a.id().compareTo(b.id()));
+        all.sort(Comparator.comparing(GoodRegistry.Good::id));
         int page = IntegerArgumentType.getInteger(ctx, "page");
         int pages = Math.max(1, (all.size() + LIST_PAGE_SIZE - 1) / LIST_PAGE_SIZE);
-        if (page > pages) {
-            page = pages;
-        }
-        StringBuilder sb = new StringBuilder("=== Market (page " + page + "/" + pages + ") ===");
+        page = Math.min(page, pages);
+
+        MutableComponent out = MarketChatUi.header("Market");
+        out.append(Component.literal(" " + all.size() + " goods\n").withStyle(ChatFormatting.DARK_GRAY));
         int start = (page - 1) * LIST_PAGE_SIZE;
         for (int i = start; i < Math.min(all.size(), start + LIST_PAGE_SIZE); i++) {
             GoodRegistry.Good g = all.get(i);
-            MarketService.Quote q = market.quote(g.id()).orElse(null);
-            if (q == null) {
-                continue;
+            appendRow(market, g, out);
+            if (i < Math.min(all.size(), start + LIST_PAGE_SIZE) - 1) {
+                out.append(Component.literal("\n"));
             }
-            sb.append('\n').append(g.id())
-                .append("  buy ").append(EconomyRuntime.format(q.buyUnitCents()))
-                .append(" / sell ").append(EconomyRuntime.format(q.sellUnitCents()))
-                .append("  pool ").append(q.poolCount());
         }
-        sb.append("\n/market info <good> for details.");
-        ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
+        out.append(Component.literal("\n"));
+        out.append(MarketChatUi.pagination(page, pages));
+        out.append(Component.literal("  ")
+            .append(MarketChatUi.price("B", 0, ChatFormatting.YELLOW, false, null))
+            .append(Component.literal("/").withStyle(ChatFormatting.DARK_GRAY))
+            .append(MarketChatUi.price("S", 0, ChatFormatting.GREEN, false, null))
+            .withStyle(s -> s.withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(
+                MarketChatUi.GLOSSARY))));
+        ctx.getSource().sendSuccess(() -> out, false);
         return 1;
+    }
+
+    private static void appendRow(MarketService market, GoodRegistry.Good g,
+                                  MutableComponent out) {
+        MarketService.Quote q = market.quote(g.id()).orElse(null);
+        if (q == null) {
+            return;
+        }
+        var itemOpt = MarketController.resolveItem(g.id());
+        out.append("\n").append(MarketChatUi.goodName(g,
+            itemOpt.map(i -> new net.minecraft.world.item.ItemStack(i)).orElse(null)))
+            .append(Component.literal("  ").withStyle(ChatFormatting.DARK_GRAY))
+            .append(MarketChatUi.price("B", q.buyUnitCents(), ChatFormatting.YELLOW, true,
+                "/market buy " + g.id() + " "))
+            .append(Component.literal(" ").withStyle(ChatFormatting.DARK_GRAY))
+            .append(MarketChatUi.price("S", q.sellUnitCents(), ChatFormatting.GREEN, true,
+                "/market sell " + g.id() + " "))
+            .append(Component.literal("  pool " + q.poolCount())
+                .withStyle(ChatFormatting.DARK_GRAY))
+            .append(Component.literal("  "))
+            .append(MarketChatUi.trend(market.trendPct(g.id())));
     }
 
     // ----------------------------------------------------------------- info
@@ -103,19 +133,106 @@ public final class MarketCommands {
         }
         MarketService.Quote q = market.quote(goodId).orElseThrow();
         MarketState st = market.stateOf(goodId).orElse(null);
-        ctx.getSource().sendSuccess(() -> Component.literal(
-            "=== " + good.displayName() + " (" + good.id() + ") ===\n"
-                + "Base price: " + EconomyRuntime.format(good.basePriceCents()) + "\n"
-                + "You can BUY at: " + EconomyRuntime.format(q.buyUnitCents()) + "\n"
-                + "You can SELL at: " + EconomyRuntime.format(q.sellUnitCents()) + "\n"
-                + "Pool available: " + q.poolCount() + "\n"
-                + (st != null
-                    ? "Market pressure: " + String.format("%.1f", st.getNetStock())
-                        + " units\nLifetime sold: " + st.getVolumeSoldUnits()
-                        + " | bought: " + st.getVolumeBoughtUnits() + "\n"
-                    : "")
-                + "Try: /market sell " + good.id() + " <qty>"), false);
+        var itemOpt = MarketController.resolveItem(goodId);
+
+        MutableComponent out = Component.empty()
+            .append(MarketChatUi.header(good.displayName()))
+            .append(Component.literal(" " + good.id()).withStyle(ChatFormatting.DARK_GRAY)
+                .withStyle(s -> s.withClickEvent(
+                        new net.minecraft.network.chat.ClickEvent.CopyToClipboard(good.id()))
+                    .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(
+                        Component.literal("Click to copy id")))))
+            .append(Component.literal("\n"));
+
+        out.append(MarketChatUi.goodName(good,
+                itemOpt.map(i -> new net.minecraft.world.item.ItemStack(i)).orElse(null)))
+            .append(Component.literal("\n\n"))
+            .append(Component.literal("Base price:   ")
+                .withStyle(ChatFormatting.DARK_GRAY))
+            .append(Component.literal(EconomyRuntime.format(good.basePriceCents()))
+                .withStyle(ChatFormatting.WHITE)).append("\n")
+            .append(Component.literal("Buy at:       ").withStyle(ChatFormatting.DARK_GRAY))
+            .append(MarketChatUi.price("", q.buyUnitCents(), ChatFormatting.YELLOW, true,
+                "/market buy " + good.id() + " ")).append("\n")
+            .append(Component.literal("Sell at:      ").withStyle(ChatFormatting.DARK_GRAY))
+            .append(MarketChatUi.price("", q.sellUnitCents(), ChatFormatting.GREEN, true,
+                "/market sell " + good.id() + " ")).append("\n");
+
+        if (st != null) {
+            out.append(Component.literal(
+                    "Pool:         " + q.poolCount() + "\n"
+                    + "Pressure:     " + String.format("%.1f", st.getNetStock()) + " units\n"
+                    + "Traded:       " + (st.getVolumeSoldUnits() + st.getVolumeBoughtUnits())
+                    + " units lifetime\n"))
+                .withStyle(ChatFormatting.GRAY);
+        }
+        out.append(Component.literal("Trend:        ").withStyle(ChatFormatting.DARK_GRAY))
+            .append(MarketChatUi.trend(market.trendPct(goodId)));
+
+        ctx.getSource().sendSuccess(() -> out.withStyle(s -> s
+            .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(
+                MarketChatUi.GLOSSARY))), false);
         return 1;
+    }
+
+    // ----------------------------------------------------------------- top
+
+    private static int top(CommandContext<CommandSourceStack> ctx) {
+        MarketService market = EconomyRuntime.market();
+
+        List<Mover> movers = new ArrayList<>();
+        for (GoodRegistry.Good g : market.registry().all()) {
+            market.trendPct(g.id()).ifPresent(p -> movers.add(new Mover(g.id(), p)));
+        }
+        movers.sort((a, b) -> Double.compare(b.pct(), a.pct()));
+
+        MutableComponent out = MarketChatUi.header("Market movers");
+        out.append(Component.literal(" (trend window)\n").withStyle(ChatFormatting.DARK_GRAY));
+
+        out.append(Component.literal("Rising:\n").withStyle(ChatFormatting.GREEN));
+        appendMovers(movers.stream().limit(3).toList(), out);
+        out.append(Component.literal("Falling:\n").withStyle(ChatFormatting.RED));
+        List<Mover> fallers = new ArrayList<>(movers);
+        fallers.sort((a, b) -> Double.compare(a.pct(), b.pct()));
+        appendMovers(fallers.stream().limit(3).toList(), out);
+
+        out.append(Component.literal("Most traded:\n").withStyle(ChatFormatting.GOLD));
+        int rank = 1;
+        for (var e : market.topTraded(3)) {
+            var gOpt = market.registry().find(e.getKey());
+            String name = gOpt.map(GoodRegistry.Good::displayName).orElse(e.getKey());
+            long vol = e.getValue();
+            out.append(Component.literal(" " + (rank++) + ". ").withStyle(ChatFormatting.DARK_GRAY))
+                .append(Component.literal(name).withStyle(ChatFormatting.WHITE)
+                    .withStyle(s -> s.withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand(
+                            "/market info " + e.getKey()))
+                        .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(
+                            Component.literal(e.getKey())))))
+                .append(Component.literal(" — " + vol + " units\n")
+                    .withStyle(ChatFormatting.DARK_GRAY));
+        }
+        ctx.getSource().sendSuccess(() -> out, false);
+        return 1;
+    }
+
+    private static void appendMovers(List<Mover> list, MutableComponent out) {
+        if (list.isEmpty()) {
+            out.append(Component.literal(" (no data yet)\n").withStyle(ChatFormatting.DARK_GRAY));
+            return;
+        }
+        for (Mover m : list) {
+            long pctRounded = Math.round(m.pct() * 100.0);
+            String sign = pctRounded > 0 ? "+" : "";
+            ChatFormatting color = pctRounded > 0 ? ChatFormatting.GREEN
+                : (pctRounded < 0 ? ChatFormatting.RED : ChatFormatting.GRAY);
+            out.append(Component.literal(" • ").withStyle(ChatFormatting.DARK_GRAY))
+                .append(Component.literal(m.id()).withStyle(ChatFormatting.WHITE)
+                    .withStyle(s -> s.withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand(
+                            "/market info " + m.id()))
+                        .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(
+                            Component.literal(m.id())))))
+                .append(Component.literal(" " + sign + pctRounded + "%\n").withStyle(color));
+        }
     }
 
     // ------------------------------------------------------------------ buy
@@ -195,8 +312,7 @@ public final class MarketCommands {
             MarketService.TradeReceipt r = EconomyRuntime.market().sell(player.getUUID(), goodId, qty);
             int removed = MarketController.removeSellable(player, item, qty);
             if (removed < qty) {
-                // Impossible on the server thread after the count check; if it
-                // ever happens we want it loud, not silently compensated.
+                // Impossible on the server thread after the count check; fail loudly.
                 throw new IllegalStateException(
                     "market sell inventory mismatch: charged " + qty + ", removed " + removed);
             }

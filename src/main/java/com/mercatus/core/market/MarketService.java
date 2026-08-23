@@ -40,7 +40,9 @@ public final class MarketService {
         double reversionLambda,
         int feeBasisPoints,
         int maxUnitsPerTrade,
-        long initialPoolUnits
+        long initialPoolUnits,
+        long cooldownMillis,
+        long trendWindowTicks
     ) {
         public Settings {
             if (floorMult <= 0 || ceilMult <= floorMult) {
@@ -48,6 +50,9 @@ public final class MarketService {
             }
             if (smoothingAlpha <= 0 || smoothingAlpha > 1) {
                 throw new IllegalArgumentException("alpha in (0,1]");
+            }
+            if (cooldownMillis < 0) {
+                cooldownMillis = 0;
             }
         }
     }
@@ -68,6 +73,10 @@ public final class MarketService {
     private final Clock clock;
     private volatile Settings settings;
     private final Map<String, MarketState> states = new LinkedHashMap<>();
+    /** Per-player anti-spam cooldowns (last trade epoch ms). */
+    private final Map<java.util.UUID, Long> lastTradeAt = new java.util.HashMap<>();
+    /** Monotonic market tick counter; keys the price history ring buffers. */
+    private long tickSeq = 0;
 
     public MarketService(GoodRegistry registry, MarketStateRepository repository,
                          EconomyService economy, Clock clock, Settings settings) {
@@ -122,6 +131,7 @@ public final class MarketService {
      * caller AFTER this call succeeds (single-threaded contract).
      */
     public synchronized TradeReceipt sell(java.util.UUID playerId, String goodId, int units) {
+        checkCooldown(playerId);
         GoodRegistry.Good good = requireGood(goodId);
         validateUnits(units);
         MarketState st = stateFor(good);
@@ -143,6 +153,7 @@ public final class MarketService {
         economy.withdraw(playerId, fees, TxType.FEE, "market fee sell " + goodId, null);
 
         st.finalizeTrade(true, units, st.getSmoothedMultiplier(), now());
+        markTraded(playerId);
         persist();
         return new TradeReceipt(goodId, units, gross, fees, net, first, last);
     }
@@ -154,6 +165,7 @@ public final class MarketService {
      * on the server thread after a space pre-check).
      */
     public synchronized TradeReceipt buy(java.util.UUID playerId, String goodId, int units) {
+        checkCooldown(playerId);
         GoodRegistry.Good good = requireGood(goodId);
         validateUnits(units);
         MarketState st = stateFor(good);
@@ -202,17 +214,45 @@ public final class MarketService {
         economy.withdraw(playerId, fees, TxType.FEE, "market fee buy " + goodId, null);
 
         st.finalizeTrade(false, units, st.getSmoothedMultiplier(), now());
+        markTraded(playerId);
         persist();
         return new TradeReceipt(goodId, units, gross, fees, gross + fees, first, last);
     }
 
-    /** One market tick: pressure decay + one smoothing step per good. */
+    /** One market tick: pressure decay + one smoothing step + price sampling. */
     public synchronized void tick() {
         Settings s = settings;
+        tickSeq++;
         for (MarketState st : states.values()) {
             st.applyTick(s.reversionLambda(), s.smoothingAlpha(), s.elasticity(),
                 s.floorMult(), s.ceilMult());
+            GoodRegistry.Good good = registry.find(st.getGoodId()).orElse(null);
+            if (good != null) {
+                st.recordTickSample(tickSeq,
+                    PricingEngine.priceCents(good.basePriceCents(), st.getSmoothedMultiplier()));
+            }
         }
+    }
+
+    /**
+     * Trend (% change) over the configured tick window, or empty until
+     * enough history exists.
+     */
+    public synchronized Optional<Double> trendPct(String goodId) {
+        MarketState st = states.get(goodId);
+        if (st == null) {
+            return Optional.empty();
+        }
+        return st.history().changePct(settings.trendWindowTicks(), tickSeq);
+    }
+
+    /** Lifetime traded units per good, highest first. */
+    public synchronized java.util.List<Map.Entry<String, Long>> topTraded(int limit) {
+        java.util.List<Map.Entry<String, Long>> list = new java.util.ArrayList<>();
+        states.forEach((id, st) -> list.add(Map.entry(id,
+            st.getVolumeSoldUnits() + st.getVolumeBoughtUnits())));
+        list.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+        return list.subList(0, Math.min(limit, list.size()));
     }
 
     /** Admin tool: directly set pool liquidity (item-side only). */
@@ -273,6 +313,31 @@ public final class MarketService {
     private GoodRegistry.Good requireGood(String goodId) {
         return registry.find(goodId)
             .orElseThrow(() -> new EconomyException(EconomyException.Reason.UNKNOWN_GOOD, goodId));
+    }
+
+    /** Rejects trades inside the per-player cooldown; records successful ones. */
+    private void checkCooldown(java.util.UUID playerId) {
+        long cooldown = settings.cooldownMillis();
+        if (cooldown <= 0) {
+            return;
+        }
+        Long last = lastTradeAt.get(playerId);
+        if (last != null && now() - last < cooldown) {
+            throw new EconomyException(EconomyException.Reason.RATE_LIMITED,
+                "wait " + (cooldown - (now() - last)) + "ms between market trades");
+        }
+    }
+
+    private void markTraded(java.util.UUID playerId) {
+        if (lastTradeAt.size() > 4096) {
+            // Lazy cleanup: drop entries older than the current cooldown.
+            long cutoff = now() - settings.cooldownMillis();
+            lastTradeAt.values().removeIf(t -> t < cutoff);
+            if (lastTradeAt.size() > 4096) {
+                lastTradeAt.clear(); // pathological case; cooldowns rebuild naturally
+            }
+        }
+        lastTradeAt.put(playerId, now());
     }
 
     private MarketState stateFor(GoodRegistry.Good good) {

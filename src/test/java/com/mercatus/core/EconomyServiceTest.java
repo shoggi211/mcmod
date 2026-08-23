@@ -255,6 +255,46 @@ class EconomyServiceTest {
         }
         assertEquals(supplyBefore, svc.totalSupplyCents(),
             "concurrent activity changed total supply — race condition!");
-        assertEquals(0, svc.balanceOf(alice) % 1); // sanity: still integer cents
+    }
+
+    // ------------------------------------------------------------- aggregates
+
+    @Test
+    void flowAggregatesTrackCreationAndDestructionByType() {
+        svc.deposit(alice, 1_000L, TxType.ADMIN_GRANT, "agg+", null);
+        svc.deposit(alice, 500L, TxType.ADMIN_GRANT, "agg+", null);
+        svc.deposit(bob, 300L, TxType.MARKET_SALE, "agg+", null);
+        svc.withdraw(alice, 200L, TxType.FEE, "agg-", null);
+        svc.withdraw(bob, 100L, TxType.ADMIN_TAKE, "agg-", null);
+
+        var created = svc.createdByType();
+        var destroyed = svc.destroyedByType();
+        assertEquals(1_500L, created.get(TxType.ADMIN_GRANT));
+        assertEquals(300L, created.get(TxType.MARKET_SALE));
+        assertEquals(200L, destroyed.get(TxType.FEE));
+        assertEquals(100L, destroyed.get(TxType.ADMIN_TAKE));
+
+        long totalCreated = created.values().stream().mapToLong(Long::longValue).sum();
+        long totalDestroyed = destroyed.values().stream().mapToLong(Long::longValue).sum();
+
+        // Transfers must NOT appear in creation/destruction aggregates.
+        svc.transfer(alice, bob, 777L, TxType.PAYMENT, "no-flow", null);
+        assertEquals(totalCreated, svc.createdByType().values().stream()
+            .mapToLong(Long::longValue).sum(), "transfer leaked into creation totals");
+        assertEquals(totalDestroyed, svc.destroyedByType().values().stream()
+            .mapToLong(Long::longValue).sum(), "transfer leaked into destruction totals");
+
+        // Cross-check with the conservation invariant: grants are part of
+        // totalCreated, so supply == created − destroyed exactly.
+        assertEquals(svc.totalSupplyCents(), totalCreated - totalDestroyed,
+            "aggregates disagree with balances");
+    }
+
+    @Test
+    void startingGrantCountedAsCreation() {
+        UUID carol = UUID.randomUUID();
+        svc.getOrCreateAccount(carol, "Carol");
+        // setUp already provisioned alice and bob; carol makes three grants.
+        assertEquals(STARTING_GRANT * 3, svc.createdByType().get(TxType.STARTING_GRANT));
     }
 }

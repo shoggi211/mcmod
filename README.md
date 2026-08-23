@@ -4,26 +4,36 @@ A deterministic, server-authoritative economy mod for Minecraft **1.21.11**
 (NeoForge 21.11.x). No AI, no ML, no external services — every economic
 outcome follows from configured rules and real player activity.
 
-## Status: Phase 2 (goods + markets + deterministic pricing)
+## Status: Phase 3 (dynamics, price history, rich market UI)
 
-Wallets, payments, and a living market: prices respond to real trades,
-pools enforce real scarcity, fees drain currency.
+Wallets, payments, a living market with real scarcity and feedback loops,
+trend indicators, movers board, rate limiting — and a chat UI with inline
+item sprites, real item tooltips on hover, and click-to-navigate commands.
 
 ### Commands
 | Command | Description |
 |---|---|
 | `/money`, `/balance` | Show your balance |
 | `/pay <player> <amount>` | Transfer money to another player |
-| `/market list [page]` | Browse all goods with live buy/sell prices |
-| `/market info <good>` | Base price, current prices, pool, pressure, volumes |
+| `/market` or `/market list [page]` | Browse goods: sprites, B/S prices, pools, trends; clickable pagination |
+| `/market info <good>` | Full detail: base/buy/sell prices, pool, pressure, lifetime volume, trend |
+| `/market top` | Top risers, fallers, and most traded goods |
 | `/market sell <good> <qty>` | Sell plain items to the market (fills pool, lowers price) |
 | `/market buy <good> <qty>` | Buy from the market pool (drains pool, raises price) |
 | `/economy give\|take <player> <amount>` | Create/destroy currency (op 2) |
 | `/economy set <player> <amount>` | Set a wallet to an exact balance (op 2) |
-| `/economy stats` | Money supply, accounts, ledger size (op 2) |
+| `/economy stats` | Supply, created/destroyed by type, most traded, movers (op 2) |
 | `/economy setbaseprice <good> <price>` | Live base-price override (op 2) |
 | `/economy marketpool <good> <count>` | Set market pool liquidity (op 2) |
 | `/economy reload` | Reload config values (op 2) |
+
+### UI notes
+- Item names render with their actual texture sprite inline in chat
+  (vanilla items, MC 1.21.9+ object components).
+- Hovering any item name shows the genuine Minecraft tooltip.
+- Prices are click-to-prefill (`/market buy …`), ids are shift-click-insertable,
+  pagination arrows are clickable. Hover the `B/S` legend for the glossary.
+- Trend arrows (▲/▼/•) cover a configurable window (`market.trendWindowTicks`).
 
 ### How pricing works (short version)
 Each good tracks *pressure* (units sold − bought). Price factor is

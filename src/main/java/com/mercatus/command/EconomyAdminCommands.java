@@ -9,10 +9,12 @@ import com.mercatus.core.tx.TxType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.server.players.NameAndId;
 
@@ -151,12 +153,66 @@ public final class EconomyAdminCommands {
     private static int stats(CommandContext<CommandSourceStack> ctx) {
         try {
             EconomyService svc = EconomyRuntime.svc();
-            ctx.getSource().sendSuccess(() -> Component.literal(
-                "=== Mercatus economy ===\n"
-                    + "Currency: " + MercatusConfig.currencyName() + "\n"
-                    + "Total supply: " + EconomyRuntime.format(svc.totalSupplyCents()) + "\n"
-                    + "Accounts: " + svc.accountCount() + "\n"
-                    + "Ledger entries: " + svc.ledgerSize()), false);
+            StringBuilder sb = new StringBuilder("=== Mercatus economy ===\n"
+                + "Currency: " + MercatusConfig.currencyName() + "\n"
+                + "Total supply: " + EconomyRuntime.format(svc.totalSupplyCents()) + "\n"
+                + "Accounts: " + svc.accountCount() + "\n"
+                + "Ledger entries: " + svc.ledgerSize() + "\n");
+
+            long created = svc.createdByType().values().stream()
+                .mapToLong(Long::longValue).sum();
+            long destroyed = svc.destroyedByType().values().stream()
+                .mapToLong(Long::longValue).sum();
+            sb.append("Created since start:  ").append(EconomyRuntime.format(created)).append('\n')
+              .append("Destroyed since start: ").append(EconomyRuntime.format(destroyed)).append('\n');
+
+            svc.createdByType().entrySet().stream()
+                .sorted(java.util.Map.Entry.<com.mercatus.core.tx.TxType, Long>comparingByValue().reversed())
+                .limit(3)
+                .forEach(e -> sb.append("  + ").append(e.getKey()).append(": ")
+                    .append(EconomyRuntime.format(e.getValue())).append('\n'));
+            svc.destroyedByType().entrySet().stream()
+                .sorted(java.util.Map.Entry.<com.mercatus.core.tx.TxType, Long>comparingByValue().reversed())
+                .limit(3)
+                .forEach(e -> sb.append("  - ").append(e.getKey()).append(": ")
+                    .append(EconomyRuntime.format(e.getValue())).append('\n'));
+
+            var market = EconomyRuntime.market();
+            var top = market.topTraded(3);
+            if (!top.isEmpty()) {
+                sb.append("Most traded: ");
+                for (var e : top) {
+                    sb.append(e.getKey()).append(" (").append(e.getValue()).append("u) ");
+                }
+                sb.append('\n');
+            }
+            final MutableComponent[] holder = new MutableComponent[1];
+            holder[0] = Component.literal(sb.toString());
+            // Append clickable movers summary.
+            java.util.List<com.mercatus.core.market.GoodRegistry.Good> goods =
+                new java.util.ArrayList<>(market.registry().all());
+            record Mv(String id, double pct) { }
+            java.util.List<Mv> mv = new java.util.ArrayList<>();
+            for (var g : goods) {
+                market.trendPct(g.id()).ifPresent(p -> mv.add(new Mv(g.id(), p)));
+            }
+            if (!mv.isEmpty()) {
+                mv.sort((a, b) -> Double.compare(b.pct(), a.pct()));
+                Mv topRiser = mv.get(0);
+                Mv topFaller = mv.get(mv.size() - 1);
+                MutableComponent movers = Component.literal("Top riser: ")
+                    .withStyle(net.minecraft.ChatFormatting.DARK_GRAY)
+                    .append(Component.literal(topRiser.id() + " "
+                        + (Math.round(topRiser.pct() * 100.0)) + "%")
+                        .withStyle(net.minecraft.ChatFormatting.GREEN))
+                    .append(Component.literal("  |  Top faller: ")
+                        .withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+                    .append(Component.literal(topFaller.id() + " "
+                        + Math.round(topFaller.pct() * 100.0) + "%")
+                        .withStyle(net.minecraft.ChatFormatting.RED));
+                holder[0].getSiblings().add(movers);
+            }
+            ctx.getSource().sendSuccess(() -> holder[0], false);
             return 1;
         } catch (EconomyException e) {
             return MoneyCommands.fail(ctx.getSource(), e);

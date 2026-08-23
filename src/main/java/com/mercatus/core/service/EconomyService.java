@@ -55,6 +55,8 @@ public final class EconomyService {
     private final LedgerRepository ledger;
     private final Clock clock;
     private volatile Settings settings;
+    /** Lifetime currency created per source type ([0]) / destroyed per sink type ([1]). */
+    private final java.util.Map<TxType, long[]> flows = new java.util.EnumMap<>(TxType.class);
 
     public EconomyService(AccountRepository accounts, LedgerRepository ledger,
                           Clock clock, Settings initialSettings) {
@@ -89,8 +91,9 @@ public final class EconomyService {
         long grant = settings().startingGrantCents();
         if (grant > 0) {
             long newBalance = acc.applyCredit(grant, effectiveCap());
-            append(TxType.STARTING_GRANT, TxFlow.CREDIT, acc, null, grant, newBalance,
-                "starting grant", null, LedgerEntry.UNASSIGNED_ID);
+            LedgerEntry entry = append(TxType.STARTING_GRANT, TxFlow.CREDIT, acc, null, grant,
+                newBalance, "starting grant", null, LedgerEntry.UNASSIGNED_ID);
+            recordFlow(TxType.STARTING_GRANT, TxFlow.CREDIT, grant);
             persistBoth();
         }
         return acc;
@@ -129,6 +132,32 @@ public final class EconomyService {
         return ledger.size();
     }
 
+    /** Currency created since server start, per source type (unmodifiable). */
+    public java.util.Map<TxType, Long> createdByType() {
+        java.util.Map<TxType, Long> out = new java.util.EnumMap<>(TxType.class);
+        flows.forEach((t, pair) -> {
+            if (pair[0] > 0) {
+                out.put(t, pair[0]);
+            }
+        });
+        return java.util.Collections.unmodifiableMap(out);
+    }
+
+    /** Currency destroyed since server start, per sink type (unmodifiable). */
+    public java.util.Map<TxType, Long> destroyedByType() {
+        java.util.Map<TxType, Long> out = new java.util.EnumMap<>(TxType.class);
+        flows.forEach((t, pair) -> {
+            if (pair[1] > 0) {
+                out.put(t, pair[1]);
+            }
+        });
+        return java.util.Collections.unmodifiableMap(out);
+    }
+
+    private void recordFlow(TxType type, TxFlow flow, long cents) {
+        flows.computeIfAbsent(type, t -> new long[2])[flow == TxFlow.CREDIT ? 0 : 1] += cents;
+    }
+
     // ----------------------------------------------------------- operations
 
     /** Credits new money into existence from an explicit source type. */
@@ -143,6 +172,7 @@ public final class EconomyService {
         long newBalance = target.applyCredit(cents, effectiveCap());
         LedgerEntry entry = append(type, TxFlow.CREDIT, target, null, cents, newBalance,
             memo, idempotencyKey, LedgerEntry.UNASSIGNED_ID);
+        recordFlow(type, TxFlow.CREDIT, cents);
         persistBoth();
         return new TransactionRecord(entry.groupId(), List.of(entry.id()), List.of(targetId));
     }
@@ -159,6 +189,7 @@ public final class EconomyService {
         long newBalance = target.applyDebit(cents);
         LedgerEntry entry = append(type, TxFlow.DEBIT, target, null, cents, newBalance,
             memo, idempotencyKey, LedgerEntry.UNASSIGNED_ID);
+        recordFlow(type, TxFlow.DEBIT, cents);
         persistBoth();
         return new TransactionRecord(entry.groupId(), List.of(entry.id()), List.of(targetId));
     }

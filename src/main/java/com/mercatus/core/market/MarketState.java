@@ -18,6 +18,9 @@ import java.util.Map;
  */
 public class MarketState {
 
+    /** Ring-buffer capacity for tick-sampled prices (diagnostic only). */
+    public static final int HISTORY_CAPACITY = 256;
+
     private String goodId;
     /** Cumulative sold-to-market minus bought-from-market units (price driver). */
     private double netStock;
@@ -30,6 +33,9 @@ public class MarketState {
     private long volumeBoughtUnits;
     /** Last time this state changed (epoch ms), for diagnostics. */
     private long lastUpdatedEpochMs;
+
+    /** Tick-sampled price history (in-memory, not persisted). */
+    private final transient PriceHistory history = new PriceHistory(HISTORY_CAPACITY);
 
     public MarketState() {
     }
@@ -82,6 +88,15 @@ public class MarketState {
         double target = PricingEngine.clampedMultiplier(
             PricingEngine.rawMultiplier(netStock, elasticity), floorMult, ceilMult);
         smoothedMultiplier = PricingEngine.nextSmoothed(smoothedMultiplier, target, alpha);
+    }
+
+    /** Records one tick-sampled price point (called by MarketService). */
+    void recordTickSample(long tickSeq, long midCents) {
+        history.add(tickSeq, midCents);
+    }
+
+    public PriceHistory history() {
+        return history;
     }
 
     // ------------------------------------------------------------- accessors

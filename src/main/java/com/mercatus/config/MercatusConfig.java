@@ -69,6 +69,14 @@ public final class MercatusConfig {
         BUILDER.comment("Starting pool size for a good the first time its market opens.")
             .defineInRange("market.initialPoolUnits", 64, 0, 1_000_000_000L);
 
+    public static final ModConfigSpec.LongValue MARKET_TRADE_COOLDOWN_MILLIS =
+        BUILDER.comment("Minimum delay between market trades per player (anti-spam). 0 disables.")
+            .defineInRange("market.tradeCooldownMillis", 1000L, 0, 60_000);
+
+    public static final ModConfigSpec.LongValue MARKET_TREND_WINDOW_TICKS =
+        BUILDER.comment("Window (in ticks) used by trend arrows and /market top.")
+            .defineInRange("market.trendWindowTicks", 600L, 100, 2_000_000);
+
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> CUSTOM_GOODS =
         BUILDER.comment("Custom/override goods, format \"minecraft:item_id=majorPrice\".",
                 "Example: \"minecraft:amethyst_shard=4\"")
@@ -96,9 +104,12 @@ public final class MercatusConfig {
             MARKET_FLOOR_MULT.get(),
             MARKET_CEIL_MULT.get(),
             MARKET_SMOOTHING_ALPHA.get(),
-            com.mercatus.core.market.PricingEngine.lambdaFromHalfLife(halfLife),            MARKET_FEE_BASIS_POINTS.get(),
+            com.mercatus.core.market.PricingEngine.lambdaFromHalfLife(halfLife),
+            MARKET_FEE_BASIS_POINTS.get(),
             MARKET_MAX_UNITS_PER_TRADE.get(),
-            MARKET_INITIAL_POOL_UNITS.get());
+            MARKET_INITIAL_POOL_UNITS.get(),
+            MARKET_TRADE_COOLDOWN_MILLIS.get(),
+            MARKET_TREND_WINDOW_TICKS.get());
     }
 
     public static int marketTickIntervalTicks() {

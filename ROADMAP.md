@@ -19,9 +19,11 @@ Incremental phases. Each phase ships buildable, tested code.
   market tick job, `/market list|info|buy|sell`, admin `setbaseprice` /
   `marketpool`.
 
-- **Phase 3 — Supply/demand dynamics + price history**
-  Reversion tuning against simulation, per-good history ring buffers, price
-  movement stats, rate limits/cooldowns, anti-manipulation hardening.
+- **Phase 3 — Supply/demand dynamics + price history** ✅
+  Tick-sampled price-history ring buffers (tick-sequence keyed, deterministic),
+  trend arrows with % hovers, `/market top` movers board, per-player trade
+  cooldowns (RATE_LIMITED), created/destroyed-by-type aggregates, rich chat UI
+  (inline sprites, item-tooltips-on-hover, click navigation — RESEARCH_UX.md).
 
 - **Phase 4 — Player shops**
   Server-authoritative shop blocks/entities: stock containers, owner-set

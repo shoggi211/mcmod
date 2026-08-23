@@ -1,5 +1,58 @@
 # Development Log
 
+## 2026-08-23 — Phase 3 complete: dynamics, history, rich market UI
+
+### Research first (RESEARCH_UX.md)
+Verified against the wiki + actual 1.21.11 jars before writing UI code:
+- **Object components** (new in 1.21.9): `Component.object(AtlasSprite)`
+  renders real item/block textures inline in chat; atlas `minecraft:blocks`,
+  sprite `item/<tail>` or `block/<tail>` (BlockItem heuristic, vanilla
+  namespace only).
+- `HoverEvent.ShowItem/ShowText`, sealed `ClickEvent.RunCommand/
+  SuggestCommand/CopyToClipboard`, and `Style.withInsertion` all confirmed.
+- UX decisions documented in RESEARCH_UX.md (palette semantics, B/S labeling
+  with glossary hover, click targets).
+
+### What changed
+- Core: `PriceHistory` ring buffer keyed by **tick sequence numbers** (not
+  wall clock) → deterministic trends even under frozen clocks. Sampled once
+  per market tick in `MarketService.tick()`.
+- Core: per-player trade cooldown (`RATE_LIMITED` reason), config
+  `market.tradeCooldownMillis` (0 disables); lazy map cleanup.
+- Core: EconomyService incremental aggregates `createdByType()` /
+  `destroyedByType()`; starting grants now recorded too.
+- Config: `market.trendWindowTicks` (600), `market.tradeCooldownMillis`
+  (1000).
+- MC layer: `MarketChatUi` renders sprites + localized names + real item
+  tooltip hovers + click-to-info / click-to-prefill / copy-id actions,
+  clickable pagination, trend arrows with % hovers, glossary tooltip.
+- Commands: `/market top` (risers/fallers/most traded), `/market list`
+  and `/info` fully reworked, `/economy stats` expanded (flows by type,
+  most traded, top riser/faller).
+
+### Bugs caught by tests this phase
+1. Starting-grant path bypassed flow aggregation (stats under-counted
+   creation) — recordFlow added to the provisioning path.
+2. Wall-clock-keyed history returned "no trend" under fixed clocks —
+   redesigned to tick-sequence keys.
+
+### Tests performed
+67/67 passing: new PriceHistoryTest (ring wrap, window selection, signed
+change, flat-vs-missing distinction), cooldown enforcement incl. per-player
+isolation via mutable clock, trend data after tick sampling, topTraded
+ranking, flow aggregates incl. transfer-exclusion and conservation cross-check.
+
+### Known problems / notes
+- History is in-memory only by design (diagnostic data).
+- Sprites only for vanilla-namespace goods; others fall back to text+tooltip.
+- `/market top` needs a few market ticks of uptime before trends appear.
+
+### Next steps
+- Phase 4: player shops (server-authoritative shop containers, owner prices,
+  escrowed trades, shop fees) on top of the transaction architecture.
+
+---
+
 ## 2026-08-23 — Phase 2 complete: goods + markets + deterministic pricing
 
 ### What changed

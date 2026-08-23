@@ -146,8 +146,8 @@ class JsonPersistenceTest {
         var registry = new com.mercatus.core.market.GoodRegistry();
         registry.register(new com.mercatus.core.market.GoodRegistry.Good(
             "minecraft:iron_ingot", "Iron Ingot", 300L));
-        var settings = new com.mercatus.core.market.MarketService.Settings(
-            0.0025, 0.25, 4.0, 0.15, 0.0 /*no decay*/, 200, 576, 64);
+            var settings = new com.mercatus.core.market.MarketService.Settings(
+                0.0025, 0.25, 4.0, 0.15, 0.0 /*no decay*/, 200, 576, 64, 0, 600);
         var market = new com.mercatus.core.market.MarketService(registry,
             new com.mercatus.persist.json.JsonMarketStateRepository(marketFile),
             economy, CLOCK, settings);

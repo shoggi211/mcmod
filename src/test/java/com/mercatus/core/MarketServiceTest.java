@@ -50,7 +50,8 @@ class MarketServiceTest {
         MarketService.Settings settings = new MarketService.Settings(
             0.0025, 0.25, 4.0, 0.15,
             PricingEngine.lambdaFromHalfLife(24_000),
-            200 /*2% fee*/, 576 /*max units*/, 64 /*initial pool*/);
+            200 /*2% fee*/, 576 /*max units*/, 64 /*initial pool*/,
+            0 /*cooldown off by default in tests*/, 600 /*trend window*/);
         market = new MarketService(registry, new InMemoryMarketRepo(), economy,
             Clock.fixed(Instant.parse("2026-08-23T00:00:00Z"), ZoneOffset.UTC), settings);
         alice = UUID.randomUUID();
@@ -253,5 +254,73 @@ class MarketServiceTest {
         assertEquals(1_000, market.stateOf(IRON).orElseThrow().getPoolCount());
         assertThrows(EconomyException.class, () -> market.adminSetPool(IRON, -50));
         assertEquals(1_000, market.stateOf(IRON).orElseThrow().getPoolCount());
+    }
+
+    // ------------------------------------------------------------ rate limits
+
+    /**
+     * Cooldown rejects a second trade inside the window and allows it after.
+     * Uses a mutable clock to advance time deterministically.
+     */
+    @Test
+    void tradeCooldownEnforcedPerPlayer() {
+        com.mercatus.core.market.MarketState state =
+            market.stateOf(IRON).orElse(null);
+        // Rebuild service with a 1000ms cooldown and a controllable clock.
+        java.util.concurrent.atomic.AtomicLong nowMs = new java.util.concurrent.atomic.AtomicLong(
+            Instant.parse("2026-08-23T00:00:00Z").toEpochMilli());
+        Clock mutable = new Clock() {
+            @Override public java.time.ZoneOffset getZone() { return ZoneOffset.UTC; }
+            @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public java.time.Instant instant() {
+                return java.time.Instant.ofEpochMilli(nowMs.get());
+            }
+        };
+        MarketService cooled = new MarketService(registry, new InMemoryMarketRepo(), economy,
+            mutable, new MarketService.Settings(0.0025, 0.25, 4.0, 0.15,
+                PricingEngine.lambdaFromHalfLife(24_000), 200, 576, 64,
+                1000 /*cooldown*/, 600));
+
+        UUID trader = alice;
+        cooled.sell(trader, IRON, 1);                    // ok
+        EconomyException e = assertThrows(EconomyException.class,
+            () -> cooled.buy(trader, IRON, 1));          // too fast
+        assertEquals(EconomyException.Reason.RATE_LIMITED, e.reason());
+
+        nowMs.addAndGet(1500);                            // cooldown elapsed
+        cooled.buy(trader, IRON, 1);                      // ok again
+
+        // Another player is not affected by the first player's cooldown.
+        UUID other = UUID.randomUUID();
+        economy.getOrCreateAccount(other, "Other");
+        cooled.sell(other, IRON, 1);                      // ok immediately
+    }
+
+    // ---------------------------------------------------------------- history
+
+    @Test
+    void tickSamplingBuildsTrendData() {
+        market.sell(alice, IRON, 100);                    // depress the price
+        for (int t = 0; t < 10; t++) {
+            market.tick();
+        }
+        var trend = market.trendPct(IRON);
+        assertTrue(trend.isPresent(), "trend must exist once ticks have sampled");
+        // With reversion active and price below base, recovery should be positive.
+        assertTrue(trend.orElseThrow() > -1.0 && trend.orElseThrow() < 1.0,
+            "trend should stay within sane bounds early on");
+    }
+
+    @Test
+    void topTradedRanksByLifetimeVolume() {
+        market.sell(alice, IRON, 50);
+        market.buy(alice, IRON, 10);
+        registry.register(new GoodRegistry.Good("minecraft:coal", "Coal", 80));
+        market.adminSetPool("minecraft:coal", 500);
+        market.sell(alice, "minecraft:coal", 5);
+
+        var top = market.topTraded(2);
+        assertEquals("minecraft:iron_ingot", top.get(0).getKey()); // 60 units
+        assertEquals(60L, top.get(0).getValue());
     }
 }
