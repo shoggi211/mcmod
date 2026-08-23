@@ -32,9 +32,12 @@ Incremental phases. Each phase ships buildable, tested code.
   correctness, ownership permissions, `/shop` command family, `shops.json`
   persistence.
 
-- **Phase 5 — Sinks/sources + taxation**
-  Configurable taxes, transaction fees, licenses; sink/source statistics;
-  wealth distribution snapshots.
+- **Phase 5 — Sinks/sources + taxation** ✅
+  Payment tax (bps + free threshold, recipient-borne, journalled TAX),
+  periodic wealth tax on excess above threshold (min-levy skip), shop
+  license fees (LICENSE type), wealth snapshots (mean/median/quintile
+  shares/top-N), rolling hourly transaction counter, supply-trend history;
+  `/economy wealth` + `/economy tax` + expanded stats.
 
 - **Phase 6 — Orders/auctions/contracts**
   Escrowed buy/sell orders on the transaction architecture from Phases 1–2.

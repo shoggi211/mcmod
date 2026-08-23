@@ -36,10 +36,22 @@ import java.util.UUID;
 public final class EconomyService {
 
     /** Tunable limits injected from configuration; swapped atomically on reload. */
-    public record Settings(long startingGrantCents, long maxBalanceCents, long maxSingleTxCents) {
+    public record Settings(long startingGrantCents, long maxBalanceCents, long maxSingleTxCents,
+                           int paymentTaxBasisPoints, long paymentTaxFreeThresholdCents) {
+        /** Legacy shape: no payment tax. */
+        public Settings(long startingGrantCents, long maxBalanceCents, long maxSingleTxCents) {
+            this(startingGrantCents, maxBalanceCents, maxSingleTxCents, 0, 0L);
+        }
+
         public Settings {
             if (startingGrantCents < 0) {
                 throw new IllegalArgumentException("negative starting grant");
+            }
+            if (paymentTaxBasisPoints < 0 || paymentTaxBasisPoints > 5_000) {
+                throw new IllegalArgumentException("payment tax out of range");
+            }
+            if (paymentTaxFreeThresholdCents < 0) {
+                paymentTaxFreeThresholdCents = 0;
             }
         }
     }
@@ -47,7 +59,8 @@ public final class EconomyService {
     private static final Set<TxType> CREATION_TYPES = EnumSet.of(
         TxType.STARTING_GRANT, TxType.ADMIN_GRANT, TxType.DEPOSIT, TxType.MARKET_SALE);
     private static final Set<TxType> DESTRUCTION_TYPES = EnumSet.of(
-        TxType.ADMIN_TAKE, TxType.WITHDRAWAL, TxType.FEE, TxType.TAX, TxType.MARKET_PURCHASE);
+        TxType.ADMIN_TAKE, TxType.WITHDRAWAL, TxType.FEE, TxType.TAX,
+        TxType.LICENSE, TxType.MARKET_PURCHASE);
     private static final Set<TxType> TRANSFER_TYPES = EnumSet.of(
         TxType.PAYMENT, TxType.SHOP_REVENUE, TxType.SHOP_PURCHASE, TxType.TRANSFER);
 
@@ -132,6 +145,163 @@ public final class EconomyService {
         return ledger.size();
     }
 
+    // ------------------------------------------------------ phase 5: taxation
+
+    /** Tax (in cents) levied on a payment of {@code cents}, or 0 if exempt. */
+    private long paymentTaxOn(long cents) {
+        Settings s = settings;
+        if (s.paymentTaxBasisPoints() <= 0 || cents <= s.paymentTaxFreeThresholdCents()) {
+            return 0;
+        }
+        return cents * s.paymentTaxBasisPoints() / 10_000L;
+    }
+
+    /**
+     * Runs one wealth-tax pass: every account above {@code thresholdCents}
+     * pays {@code basisPoints} of its EXCESS, rounded down; levies below
+     * {@code minLevyCents} are skipped to avoid journal spam.
+     *
+     * @return record of accounts levied and total destroyed
+     */
+    public record WealthTaxResult(int accountsLevied, long totalLeviedCents) { }
+
+    public synchronized WealthTaxResult applyWealthTax(long thresholdCents,
+                                                       int basisPoints, long minLevyCents) {
+        if (basisPoints <= 0 || thresholdCents < 0) {
+            return new WealthTaxResult(0, 0);
+        }
+        int levied = 0;
+        long total = 0;
+        for (Account a : accounts.all()) {
+            long excess = a.balanceCents() - thresholdCents;
+            if (excess <= 0) {
+                continue;
+            }
+            long levy = excess * basisPoints / 10_000L;
+            if (levy < minLevyCents || a.balanceCents() < levy) {
+                continue;
+            }
+            try {
+                withdraw(a.id(), levy, TxType.TAX, "wealth tax", null);
+                levied++;
+                total += levy;
+            } catch (EconomyException racedWithOtherActivity) {
+                // balance moved since we read it — skip this account this pass
+            }
+        }
+        return new WealthTaxResult(levied, total);
+    }
+
+    // ------------------------------------------------- phase 5: wealth stats
+
+    /** Point-in-time wealth distribution snapshot. */
+    public record WealthSnapshot(
+        int accountCount,
+        long totalSupplyCents,
+        long meanCents,
+        long medianCents,
+        List<WealthEntry> richest,
+        int[] quintileSharePercent   // index 0 = richest quintile … 4 = poorest
+    ) { }
+
+    public record WealthEntry(UUID accountId, String name, long balanceCents) { }
+
+    /**
+     * Quintile shares: what percentage of total supply the richest 20% hold,
+     * the next 20%, etc. Rounding may leave the shares summing to ±1% of 100.
+     */
+    public synchronized WealthSnapshot wealthSnapshot(int topN) {
+        List<Account> sorted = accounts.all().stream()
+            .sorted(java.util.Comparator.comparingLong(Account::balanceCents).reversed())
+            .toList();
+        int n = sorted.size();
+        long supply = totalSupplyCents();
+
+        long mean = n == 0 ? 0 : supply / n;
+        long median;
+        if (n == 0) {
+            median = 0;
+        } else if (n % 2 == 1) {
+            median = sorted.get(n / 2).balanceCents();
+        } else {
+            median = (sorted.get(n / 2 - 1).balanceCents()
+                + sorted.get(n / 2).balanceCents()) / 2;
+        }
+
+        List<WealthEntry> top = new java.util.ArrayList<>(Math.min(topN, n));
+        for (int i = 0; i < Math.min(topN, n); i++) {
+            Account a = sorted.get(i);
+            top.add(new WealthEntry(a.id(), a.name(), a.balanceCents()));
+        }
+
+        int[] quintileShares = new int[5];
+        if (n > 0 && supply > 0) {
+            int quintileSize = Math.max(1, n / 5);
+            for (int q = 0; q < 5; q++) {
+                int from = q * quintileSize;
+                int to = (q == 4) ? n : Math.min(n, (q + 1) * quintileSize);
+                long sum = 0;
+                for (int i = from; i < to; i++) {
+                    sum += sorted.get(i).balanceCents();
+                }
+                quintileShares[q] = (int) Math.round(sum * 100.0 / supply);
+            }
+        }
+        return new WealthSnapshot(n, supply, mean, median, top, quintileShares);
+    }
+
+    // -------------------------------------------- phase 5: activity counters
+
+    private final long[] minuteBuckets = new long[60]; // rolling last hour
+    private long currentMinuteStart = Long.MIN_VALUE;
+
+    /** Ages the ring buffer to the current minute without recording anything. */
+    private void ageBuckets() {
+        long minute = clock.millis() / 60_000L;
+        if (currentMinuteStart == Long.MIN_VALUE) {
+            currentMinuteStart = minute;
+            return;
+        }
+        if (minute != currentMinuteStart) {
+            long shift = Math.min(minute - currentMinuteStart, minuteBuckets.length);
+            for (long s = 0; s < shift; s++) {
+                System.arraycopy(minuteBuckets, 1, minuteBuckets, 0, minuteBuckets.length - 1);
+                minuteBuckets[minuteBuckets.length - 1] = 0;
+            }
+            currentMinuteStart = minute;
+        }
+    }
+
+    private void noteTransaction() {
+        ageBuckets();
+        minuteBuckets[minuteBuckets.length - 1]++;
+    }
+
+    /** Successful economy transactions in roughly the last hour. Read-only. */
+    public synchronized long transactionsLastHour() {
+        ageBuckets();
+        long sum = 0;
+        for (long v : minuteBuckets) {
+            sum += v;
+        }
+        return sum;
+    }
+
+    // ----------------------------------------------------- phase 5: supply trend
+
+    private final com.mercatus.core.market.PriceHistory supplyHistory =
+        new com.mercatus.core.market.PriceHistory(256);
+
+    /** Call once per market tick with the shared monotonic tick sequence. */
+    public synchronized void sampleSupply(long tickSeq) {
+        supplyHistory.add(tickSeq, totalSupplyCents());
+    }
+
+    /** Supply % change over the window (empty until enough samples). */
+    public synchronized Optional<Double> supplyTrendPct(long windowTicks, long tickSeq) {
+        return supplyHistory.changePct(windowTicks, tickSeq);
+    }
+
     /** Currency created since server start, per source type (unmodifiable). */
     public java.util.Map<TxType, Long> createdByType() {
         java.util.Map<TxType, Long> out = new java.util.EnumMap<>(TxType.class);
@@ -173,6 +343,7 @@ public final class EconomyService {
         LedgerEntry entry = append(type, TxFlow.CREDIT, target, null, cents, newBalance,
             memo, idempotencyKey, LedgerEntry.UNASSIGNED_ID);
         recordFlow(type, TxFlow.CREDIT, cents);
+        noteTransaction();
         persistBoth();
         return new TransactionRecord(entry.groupId(), List.of(entry.id()), List.of(targetId));
     }
@@ -190,6 +361,7 @@ public final class EconomyService {
         LedgerEntry entry = append(type, TxFlow.DEBIT, target, null, cents, newBalance,
             memo, idempotencyKey, LedgerEntry.UNASSIGNED_ID);
         recordFlow(type, TxFlow.DEBIT, cents);
+        noteTransaction();
         persistBoth();
         return new TransactionRecord(entry.groupId(), List.of(entry.id()), List.of(targetId));
     }
@@ -236,6 +408,17 @@ public final class EconomyService {
             type, TxFlow.CREDIT, toId, fromId, cents, toNew,
             groupId, memo, null));
 
+        // Payment tax: recipient bears it; destroyed as an explicit TAX sink.
+        long tax = paymentTaxOn(cents);
+        if (tax > 0) {
+            long taxedNew = to.applyDebit(tax);
+            ledger.append(new LedgerEntry(LedgerEntry.UNASSIGNED_ID, now,
+                TxType.TAX, TxFlow.DEBIT, toId, null, tax, taxedNew,
+                groupId, "payment tax", null));
+            recordFlow(TxType.TAX, TxFlow.DEBIT, tax);
+        }
+
+        noteTransaction();
         persistBoth();
         return new TransactionRecord(groupId, List.of(leg1.id(), leg2.id()), List.of(fromId, toId));
     }

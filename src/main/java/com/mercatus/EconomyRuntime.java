@@ -30,6 +30,16 @@ public final class EconomyRuntime {
     private static volatile GoodRegistry goods;
     private static volatile MarketService market;
     private static volatile ShopService shops;
+    /** Shared monotonic market-tick sequence; advanced by the tick handler. */
+    private static volatile long marketTickSeq = 0;
+
+    public static long tickSeq() {
+        return marketTickSeq;
+    }
+
+    public static void advanceTickSeq() {
+        marketTickSeq++;
+    }
 
     private EconomyRuntime() {
     }

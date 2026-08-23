@@ -1,5 +1,53 @@
 # Development Log
 
+## 2026-08-23 — Phase 5 complete: taxation, sinks/sources, wealth statistics
+
+### What changed
+- **Payment tax**: `transfer()` levies configurable bps on PAYMENT legs above
+  a free threshold; recipient bears it via an explicit journalled TAX debit
+  leg grouped with the transfer. Threshold-exempt payments untouched.
+- **Wealth tax**: `applyWealthTax(threshold, bps, minLevy)` runs on a config
+  interval from the game-bus tick handler; levies % of EXCESS above threshold
+  per account, skips sub-minimum levies to avoid journal spam; every levy is
+  a normal TAX withdrawal (reentrant-safe under the service monitor).
+- **Shop licenses**: one-time LICENSE sink at shop founding; insolvent
+  founders rejected before the shop exists.
+- **Wealth snapshot** (`/economy wealth`): mean, median (odd/even), top-N
+  with names, quintile shares of total supply (round-to-nearest).
+- **Activity metrics**: rolling 60-minute transaction counter (read-only
+  aging separated from write-path increment), supply-trend ring buffer
+  sampled per market tick (`/economy stats` shows inflation over window).
+- Config `tax.*` section + `shop.licenseFee`; `/economy reload` now refreshes
+  shop settings too.
+
+### Bugs caught by tests this phase
+1. **Double-charged recipients**: first tax implementation credited net AND
+   debited tax again. Fixed: credit gross in full, then one TAX debit leg.
+2. Atomicity guard lost while refactoring (cap projection check) — restored
+   before any mutation.
+3. `transactionsLastHour()` mutated state on read (phantom transactions) —
+   aging split from counting.
+4. Quintile shares used floor division → sums as low as 97% on small
+   populations — switched to round-to-nearest.
+
+### Tests performed
+90/90 passing. New TaxationAndWealthTest (10): payment-tax math/threshold/
+floor-rounding + conservation, wealth-tax excess-only & minimum-levy skip &
+disabled noop, license charging + insolvent-founder rejection, wealth
+snapshot (mean/median/quintiles/top ordering), hourly counter roll-over via
+mutable clock, supply-trend inflation sampling.
+
+### Known problems / notes
+- Wealth tax iterates all accounts each pass — O(n) on server thread;
+  fine for thousands of wallets, batch later if ever needed.
+- Aggregates/hourly counters reset on restart (ledger remains all-time truth).
+
+### Next steps
+- Phase 6: escrowed buy/sell orders and contracts on the existing
+  idempotency + ledger architecture.
+
+---
+
 ## 2026-08-23 — Phase 4 complete: player shops
 
 ### What changed

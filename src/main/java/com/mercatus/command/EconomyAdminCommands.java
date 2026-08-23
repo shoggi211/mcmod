@@ -47,6 +47,8 @@ public final class EconomyAdminCommands {
                         .executes(EconomyAdminCommands::set))))
             .then(Commands.literal("stats").executes(EconomyAdminCommands::stats))
             .then(Commands.literal("reload").executes(EconomyAdminCommands::reload))
+            .then(Commands.literal("wealth").executes(EconomyAdminCommands::wealth))
+            .then(Commands.literal("tax").executes(EconomyAdminCommands::taxInfo))
             .then(Commands.literal("setbaseprice")
                 .then(Commands.argument("good", StringArgumentType.word())
                     .suggests(MarketCommands.GOOD_SUGGESTIONS)
@@ -164,7 +166,15 @@ public final class EconomyAdminCommands {
             long destroyed = svc.destroyedByType().values().stream()
                 .mapToLong(Long::longValue).sum();
             sb.append("Created since start:  ").append(EconomyRuntime.format(created)).append('\n')
-              .append("Destroyed since start: ").append(EconomyRuntime.format(destroyed)).append('\n');
+              .append("Destroyed since start: ").append(EconomyRuntime.format(destroyed)).append('\n')
+              .append("Transactions (last hour): ").append(svc.transactionsLastHour()).append('\n');
+
+            var supplyTrend = svc.supplyTrendPct(
+                MercatusConfig.MARKET_TREND_WINDOW_TICKS.get(), EconomyRuntime.tickSeq());
+            if (supplyTrend.isPresent()) {
+                sb.append("Supply trend: ")
+                    .append(Math.round(supplyTrend.get() * 100.0)).append("% over window\n");
+            }
 
             svc.createdByType().entrySet().stream()
                 .sorted(java.util.Map.Entry.<com.mercatus.core.tx.TxType, Long>comparingByValue().reversed())
@@ -223,6 +233,7 @@ public final class EconomyAdminCommands {
         try {
             EconomyRuntime.svc().updateSettings(MercatusConfig.toSettings());
             EconomyRuntime.market().updateSettings(MercatusConfig.toMarketSettings());
+            EconomyRuntime.shopService().updateSettings(MercatusConfig.toShopSettings());
             EconomyRuntime.flush();
             ctx.getSource().sendSuccess(() -> Component.literal(
                 "Mercatus configuration reloaded."), true);
@@ -230,6 +241,48 @@ public final class EconomyAdminCommands {
         } catch (EconomyException e) {
             return MoneyCommands.fail(ctx.getSource(), e);
         }
+    }
+
+    /** Wealth distribution snapshot: mean, median, top N, quintile shares. */
+    private static int wealth(CommandContext<CommandSourceStack> ctx) {
+        var ws = EconomyRuntime.svc().wealthSnapshot(5);
+        StringBuilder sb = new StringBuilder("=== Wealth snapshot ===\n"
+            + "Accounts: " + ws.accountCount() + "\n"
+            + "Total supply: " + EconomyRuntime.format(ws.totalSupplyCents()) + "\n"
+            + "Mean balance: " + EconomyRuntime.format(ws.meanCents()) + "\n"
+            + "Median balance: " + EconomyRuntime.format(ws.medianCents()) + "\n");
+        int rank = 1;
+        for (var e : ws.richest()) {
+            sb.append(' ').append(rank++).append(". ")
+                .append(e.name() == null ? "?" : e.name())
+                .append(" — ").append(EconomyRuntime.format(e.balanceCents())).append('\n');
+        }
+        sb.append("Supply share by quintile (richest→poorest): ");
+        for (int q : ws.quintileSharePercent()) {
+            sb.append(q).append("% ");
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
+        return 1;
+    }
+
+    /** Current taxation configuration summary. */
+    private static int taxInfo(CommandContext<CommandSourceStack> ctx) {
+        long destroyedTax = EconomyRuntime.svc().destroyedByType()
+            .getOrDefault(com.mercatus.core.tx.TxType.TAX, 0L);
+        ctx.getSource().sendSuccess(() -> Component.literal(
+            "=== Taxation ===\n"
+                + "Payment tax: " + MercatusConfig.TAX_PAYMENT_BASIS_POINTS.get()
+                + " bp above "
+                + EconomyRuntime.format(MercatusConfig.TAX_PAYMENT_FREE_THRESHOLD.get() * 100L)
+                + " (recipient bears it)\n"
+                + "Wealth tax: " + MercatusConfig.TAX_WEALTH_BASIS_POINTS.get()
+                + " bp of excess above "
+                + EconomyRuntime.format(MercatusConfig.TAX_WEALTH_THRESHOLD.get() * 100L)
+                + " every " + MercatusConfig.TAX_WEALTH_INTERVAL_TICKS.get() + " ticks\n"
+                + "Shop license: "
+                + EconomyRuntime.format(MercatusConfig.SHOP_LICENSE_FEE.get() * 100L) + "\n"
+                + "Total tax collected since start: " + EconomyRuntime.format(destroyedTax)), false);
+        return 1;
     }
 
     // ------------------------------------------------------------------ util

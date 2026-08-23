@@ -63,7 +63,14 @@ public final class ShopService {
 
     public record Settings(int feeBasisPoints, int maxUnitsPerTrade,
                            long maxUnitPriceCents, long cooldownMillis,
-                           double maxDistanceBlocks) { }
+                           double maxDistanceBlocks, long licenseFeeCents) {
+        /** Legacy shape: no license fee. */
+        public Settings(int feeBasisPoints, int maxUnitsPerTrade, long maxUnitPriceCents,
+                        long cooldownMillis, double maxDistanceBlocks) {
+            this(feeBasisPoints, maxUnitsPerTrade, maxUnitPriceCents,
+                cooldownMillis, maxDistanceBlocks, 0L);
+        }
+    }
 
     private final ShopRepository repository;
     private final EconomyService economy;
@@ -101,6 +108,11 @@ public final class ShopService {
         }
         // Ensure the owner has a wallet before anyone trades with them.
         economy.getOrCreateAccount(ownerId, ownerName == null ? "shop owner" : ownerName);
+        // Business license: one-time sink charged at founding.
+        if (settings.licenseFeeCents() > 0) {
+            economy.withdraw(ownerId, settings.licenseFeeCents(), TxType.LICENSE,
+                "shop license", null);
+        }
         Shop shop = new Shop(nextId++, ownerId, dimensionKey, x, y, z,
             mode, itemId.toLowerCase(), unitPriceCents, now());
         shops.put(shop.id(), shop);

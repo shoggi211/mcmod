@@ -22,6 +22,8 @@ public enum TxType {
     FEE,
     /** Tax collected by the system (sink). */
     TAX,
+    /** One-time license/permit charge (sink). */
+    LICENSE,
     /** Payout for selling goods to the market (source). */
     MARKET_SALE,
     /** Charge for buying goods from the market. */

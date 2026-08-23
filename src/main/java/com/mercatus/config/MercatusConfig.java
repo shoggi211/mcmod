@@ -105,6 +105,32 @@ public final class MercatusConfig {
         BUILDER.comment("How far away (blocks) a targeted/nearest shop may be.")
             .defineInRange("shop.maxDistanceBlocks", 8.0, 2.0, 64.0);
 
+    public static final ModConfigSpec.LongValue SHOP_LICENSE_FEE =
+        BUILDER.comment("One-time business license charged when founding a shop (major units).")
+            .defineInRange("shop.licenseFee", 25L, 0L, 1_000_000_000L);
+
+    // ------------------------------------------------------------------- tax
+
+    public static final ModConfigSpec.IntValue TAX_PAYMENT_BASIS_POINTS =
+        BUILDER.comment("Tax on /pay transfers in basis points (100 = 1%). Recipient bears it.")
+            .defineInRange("tax.paymentBasisPoints", 100, 0, 5_000);
+
+    public static final ModConfigSpec.LongValue TAX_PAYMENT_FREE_THRESHOLD =
+        BUILDER.comment("Payments at or below this amount (major units) are tax-free.")
+            .defineInRange("tax.paymentFreeThreshold", 10L, 0L, 1_000_000_000L);
+
+    public static final ModConfigSpec.IntValue TAX_WEALTH_BASIS_POINTS =
+        BUILDER.comment("Wealth tax per interval on EXCESS above the threshold (0 disables).")
+            .defineInRange("tax.wealthBasisPoints", 0, 0, 1_000);
+
+    public static final ModConfigSpec.LongValue TAX_WEALTH_THRESHOLD =
+        BUILDER.comment("Balances above this (major units) are subject to wealth tax.")
+            .defineInRange("tax.wealthThreshold", 100_000L, 0L, 90_000_000_000L);
+
+    public static final ModConfigSpec.IntValue TAX_WEALTH_INTERVAL_TICKS =
+        BUILDER.comment("How often the wealth-tax pass runs.")
+            .defineInRange("tax.wealthIntervalTicks", 24_000, 20, 10_000_000);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private MercatusConfig() {
@@ -115,7 +141,9 @@ public final class MercatusConfig {
         return new com.mercatus.core.service.EconomyService.Settings(
             STARTING_BALANCE.get() * 100L,
             MAX_BALANCE.get() * 100L,
-            MAX_SINGLE_TRANSACTION.get() * 100L);
+            MAX_SINGLE_TRANSACTION.get() * 100L,
+            TAX_PAYMENT_BASIS_POINTS.get(),
+            TAX_PAYMENT_FREE_THRESHOLD.get() * 100L);
     }
 
     /** Market engine settings derived from config. */
@@ -145,7 +173,8 @@ public final class MercatusConfig {
             SHOP_MAX_UNITS_PER_TRADE.get(),
             SHOP_MAX_UNIT_PRICE.get() * 100L,
             SHOP_TRADE_COOLDOWN_MILLIS.get(),
-            SHOP_MAX_DISTANCE_BLOCKS.get());
+            SHOP_MAX_DISTANCE_BLOCKS.get(),
+            SHOP_LICENSE_FEE.get() * 100L);
     }
 
     /**

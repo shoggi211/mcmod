@@ -26,6 +26,7 @@ public final class GameEvents {
 
     private static int tickCounter = 0;
     private static int marketTickCounter = 0;
+    private static int wealthTaxCounter = 0;
 
     private GameEvents() {
     }
@@ -69,7 +70,20 @@ public final class GameEvents {
         int marketInterval = MercatusConfig.marketTickIntervalTicks();
         if (++marketTickCounter >= marketInterval) {
             marketTickCounter = 0;
+            EconomyRuntime.advanceTickSeq();
+            EconomyRuntime.svc().sampleSupply(EconomyRuntime.tickSeq());
             EconomyRuntime.market().tick();
+        }
+        int wealthTaxInterval = MercatusConfig.TAX_WEALTH_INTERVAL_TICKS.get();
+        if (++wealthTaxCounter >= wealthTaxInterval) {
+            wealthTaxCounter = 0;
+            var result = EconomyRuntime.svc().applyWealthTax(
+                MercatusConfig.TAX_WEALTH_THRESHOLD.get() * 100L,
+                MercatusConfig.TAX_WEALTH_BASIS_POINTS.get(),
+                100L /*min levy: 1 major unit*/);
+            if (result.accountsLevied() > 0) {
+                com.mercatus.EconomyRuntime.flush();
+            }
         }
     }
 }

@@ -4,39 +4,40 @@ A deterministic, server-authoritative economy mod for Minecraft **1.21.11**
 (NeoForge 21.11.x). No AI, no ML, no external services — every economic
 outcome follows from configured rules and real player activity.
 
-## Status: Phase 4 (player shops)
+## Status: Phase 5 (taxation, sinks/sources, wealth statistics)
 
-Wallets, payments, a living market, trend UI — and now **player businesses**:
-shops anchored to real containers with owner-set prices, real stock, fee
-sinks, and full rollback safety.
+Wallets, payments, a living market, player shops — now joined by a
+configurable taxation framework and wealth analytics for balancing
+inflation against currency destruction.
 
 ### Commands
 | Command | Description |
 |---|---|
 | `/money`, `/balance` | Show your balance |
-| `/pay <player> <amount>` | Transfer money to another player |
+| `/pay <player> <amount>` | Transfer money (payment tax applies above the free threshold) |
 | `/market list [page]` / `/market info <good>` / `/market top` | Market browsing & movers |
 | `/market sell <good> <qty>` / `/market buy <good> <qty>` | Trade with the server market |
-| `/shop create <buy\|sell> <price>` | Look at a container + hold the trade item → found your business |
-| `/shop buy <qty>` / `/shop sell <qty>` | Trade with the shop you're looking at |
-| `/shop info [id]` / `/shop list` | Shop details; your shops (`list all` = op 2) |
-| `/shop price <new>` / `/shop remove` | Manage your shop (look at it) |
-| `/economy give\|take\|set`, `/economy stats`, `/economy setbaseprice`, `/economy marketpool`, `/economy reload` | Admin tools (op 2) |
+| `/shop create <buy\|sell> <price>` | Found a business on a container (license fee applies) |
+| `/shop buy <qty>` / `/shop sell <qty>` / `/shop info` / `/shop price` / `/shop remove` / `/shop list` | Shop trading & management |
+| `/economy stats` | Supply, created/destroyed by type, hourly txn count, supply trend, most traded, movers (op 2) |
+| `/economy wealth` | Wealth snapshot: mean, median, top 5, quintile shares of supply (op 2) |
+| `/economy tax` | Current taxation configuration + total collected (op 2) |
+| `/economy give\|take\|set`, `/economy setbaseprice`, `/economy marketpool`, `/economy reload` | Admin tools (op 2) |
 
-### How shops work
-- A shop binds one container (chest/barrel/…), one item, one direction:
-  `SELL` sells its stock to players; `BUY` buys from players into storage.
-- Stock is physical: BUY-shop purchases land in the container for the owner
-  to collect; SELL-shops can run out.
-- Money moves owner↔trader through journalled transfers; the market-style fee
-  is destroyed as an explicit sink. Owner funds are checked before any item
-  changes hands, and every leg rolls back if anything fails.
+### Taxation & sinks (all journalled as explicit sink types)
+- **Payment tax**: % of `/pay` transfers above a free threshold; recipient
+  bears it; destroyed as `TAX`.
+- **Wealth tax**: every interval, accounts above a threshold pay % of their
+  *excess* (levies under $1 skipped). Disabled by default.
+- **Shop license**: one-time fee to found a shop (`LICENSE`).
+- **Market/shop fees**: per-trade percentage (`FEE`).
+- Market purchases also destroy money outright (`MARKET_PURCHASE`).
 
 ### Data & config
 - State: `<world>/data/mercatus/` (`accounts.json`, `ledger.jsonl`,
   `markets.json`, `shops.json`)
-- Config: `config/mercatus-server.toml` — plus new `shop.*` section (fee %,
-  max units/trade, price cap, cooldown, max distance).
+- Config: `config/mercatus-server.toml` — new `tax.*` section (payment bps +
+  free threshold, wealth bps + threshold + interval) and `shop.licenseFee`.
 
 ### UI notes
 - Item names render with their actual texture sprite inline in chat
