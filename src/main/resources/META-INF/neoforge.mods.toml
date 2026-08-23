@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+issueTrackerURL=""
+
+[[mods]]
+modId="mercatus"
+version="${mod_version}"
+displayName="Mercatus"
+description='''Deterministic server-side economy: currency, markets, shops. No AI. Fully server-authoritative.'''
+
+[[dependencies.mercatus]]
+    modId="neoForge"
+    type="required"
+    versionRange="[${neo_version}]"
+    ordering="NONE"
+    side="SERVER"
+
+[[dependencies.mercatus]]
+    modId="minecraft"
+    type="required"
+    versionRange="[${minecraft_version}]"
+    ordering="NONE"
+    side="SERVER"

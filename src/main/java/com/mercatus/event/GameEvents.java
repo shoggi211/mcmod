@@ -1,0 +1,65 @@
+package com.mercatus.event;
+
+import com.mercatus.EconomyRuntime;
+import com.mercatus.MercatusMod;
+import com.mercatus.command.EconomyAdminCommands;
+import com.mercatus.command.MoneyCommands;
+import com.mercatus.config.MercatusConfig;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/**
+ * Game-bus wiring: service lifecycle, account provisioning on join, command
+ * registration, and the autosave tick. All handlers run on the server thread,
+ * matching the core's single-writer contract.
+ */
+@EventBusSubscriber(modid = MercatusMod.MOD_ID)
+public final class GameEvents {
+
+    private static int tickCounter = 0;
+
+    private GameEvents() {
+    }
+
+    @SubscribeEvent
+    public static void onServerStarted(ServerStartedEvent event) {
+        EconomyRuntime.start(event.getServer());
+    }
+
+    @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
+        EconomyRuntime.stop();
+    }
+
+    @SubscribeEvent
+    public static void onRegisterCommands(RegisterCommandsEvent event) {
+        MoneyCommands.register(event.getDispatcher());
+        EconomyAdminCommands.register(event.getDispatcher());
+    }
+
+    @SubscribeEvent
+    public static void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && EconomyRuntime.isRunning()) {
+            EconomyRuntime.svc().getOrCreateAccount(
+                player.getUUID(), player.nameAndId().name());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(ServerTickEvent.Post event) {
+        if (!EconomyRuntime.isRunning()) {
+            return;
+        }
+        int intervalTicks = MercatusConfig.AUTOSAVE_INTERVAL_SECONDS.get() * 20;
+        if (++tickCounter >= intervalTicks) {
+            tickCounter = 0;
+            EconomyRuntime.flush();
+        }
+    }
+}
