@@ -7,9 +7,11 @@ import com.mercatus.core.market.GoodRegistry;
 import com.mercatus.core.market.MarketService;
 import com.mercatus.core.service.EconomyService;
 import com.mercatus.core.money.MoneyMath;
+import com.mercatus.core.shop.ShopService;
 import com.mercatus.persist.json.JsonAccountRepository;
 import com.mercatus.persist.json.JsonLedgerRepository;
 import com.mercatus.persist.json.JsonMarketStateRepository;
+import com.mercatus.persist.json.JsonShopRepository;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -17,7 +19,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 
 /**
- * Owns the economy + market service lifecycle for one running server
+ * Owns the economy, market, and shop service lifecycle for one running server
  * instance. Created on server start, flushed and released on server stop.
  * All state is stored under {@code <world>/data/mercatus/} so it survives
  * restarts with the world.
@@ -27,6 +29,7 @@ public final class EconomyRuntime {
     private static volatile EconomyService service;
     private static volatile GoodRegistry goods;
     private static volatile MarketService market;
+    private static volatile ShopService shops;
 
     private EconomyRuntime() {
     }
@@ -50,16 +53,21 @@ public final class EconomyRuntime {
         market = new MarketService(registry,
             new JsonMarketStateRepository(dir.resolve("markets.json")),
             service, Clock.systemUTC(), MercatusConfig.toMarketSettings());
+
+        shops = new ShopService(
+            new JsonShopRepository(dir.resolve("shops.json")),
+            service, Clock.systemUTC(), MercatusConfig.toShopSettings());
     }
 
     public static void stop() {
         flush();
         service = null;
         market = null;
+        shops = null;
         goods = null;
     }
 
-    /** Flushes wallets, journal, and market state. */
+    /** Flushes wallets, journal, market state, and shop registry. */
     public static void flush() {
         EconomyService s = service;
         if (s != null) {
@@ -87,8 +95,21 @@ public final class EconomyRuntime {
         return m;
     }
 
+    public static ShopService shopService() {
+        ShopService s = shops;
+        if (s == null) {
+            throw new IllegalStateException("economy not started");
+        }
+        return s;
+    }
+
+    /** Alias used by command targeting code. */
+    public static ShopService shops() {
+        return shopService();
+    }
+
     public static boolean isRunning() {
-        return service != null && market != null;
+        return service != null && market != null && shops != null;
     }
 
     /** Formats cents using configured symbol, e.g. "$12.34". */

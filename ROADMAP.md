@@ -25,10 +25,12 @@ Incremental phases. Each phase ships buildable, tested code.
   cooldowns (RATE_LIMITED), created/destroyed-by-type aggregates, rich chat UI
   (inline sprites, item-tooltips-on-hover, click navigation — RESEARCH_UX.md).
 
-- **Phase 4 — Player shops**
-  Server-authoritative shop blocks/entities: stock containers, owner-set
-  prices, escrowed transactions, shop fees; minimal GUI/networking (server
-  recomputes everything).
+- **Phase 4 — Player shops** ✅
+  Shops anchored to real containers (chest/barrel) via pure-core `StockView`
+  abstraction; owner-set prices, BUY/SELL modes, physical stock, journalled
+  owner↔trader transfers with fee sinks, item-first ordering with rollback
+  correctness, ownership permissions, `/shop` command family, `shops.json`
+  persistence.
 
 - **Phase 5 — Sinks/sources + taxation**
   Configurable taxes, transaction fees, licenses; sink/source statistics;

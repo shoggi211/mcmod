@@ -4,28 +4,39 @@ A deterministic, server-authoritative economy mod for Minecraft **1.21.11**
 (NeoForge 21.11.x). No AI, no ML, no external services — every economic
 outcome follows from configured rules and real player activity.
 
-## Status: Phase 3 (dynamics, price history, rich market UI)
+## Status: Phase 4 (player shops)
 
-Wallets, payments, a living market with real scarcity and feedback loops,
-trend indicators, movers board, rate limiting — and a chat UI with inline
-item sprites, real item tooltips on hover, and click-to-navigate commands.
+Wallets, payments, a living market, trend UI — and now **player businesses**:
+shops anchored to real containers with owner-set prices, real stock, fee
+sinks, and full rollback safety.
 
 ### Commands
 | Command | Description |
 |---|---|
 | `/money`, `/balance` | Show your balance |
 | `/pay <player> <amount>` | Transfer money to another player |
-| `/market` or `/market list [page]` | Browse goods: sprites, B/S prices, pools, trends; clickable pagination |
-| `/market info <good>` | Full detail: base/buy/sell prices, pool, pressure, lifetime volume, trend |
-| `/market top` | Top risers, fallers, and most traded goods |
-| `/market sell <good> <qty>` | Sell plain items to the market (fills pool, lowers price) |
-| `/market buy <good> <qty>` | Buy from the market pool (drains pool, raises price) |
-| `/economy give\|take <player> <amount>` | Create/destroy currency (op 2) |
-| `/economy set <player> <amount>` | Set a wallet to an exact balance (op 2) |
-| `/economy stats` | Supply, created/destroyed by type, most traded, movers (op 2) |
-| `/economy setbaseprice <good> <price>` | Live base-price override (op 2) |
-| `/economy marketpool <good> <count>` | Set market pool liquidity (op 2) |
-| `/economy reload` | Reload config values (op 2) |
+| `/market list [page]` / `/market info <good>` / `/market top` | Market browsing & movers |
+| `/market sell <good> <qty>` / `/market buy <good> <qty>` | Trade with the server market |
+| `/shop create <buy\|sell> <price>` | Look at a container + hold the trade item → found your business |
+| `/shop buy <qty>` / `/shop sell <qty>` | Trade with the shop you're looking at |
+| `/shop info [id]` / `/shop list` | Shop details; your shops (`list all` = op 2) |
+| `/shop price <new>` / `/shop remove` | Manage your shop (look at it) |
+| `/economy give\|take\|set`, `/economy stats`, `/economy setbaseprice`, `/economy marketpool`, `/economy reload` | Admin tools (op 2) |
+
+### How shops work
+- A shop binds one container (chest/barrel/…), one item, one direction:
+  `SELL` sells its stock to players; `BUY` buys from players into storage.
+- Stock is physical: BUY-shop purchases land in the container for the owner
+  to collect; SELL-shops can run out.
+- Money moves owner↔trader through journalled transfers; the market-style fee
+  is destroyed as an explicit sink. Owner funds are checked before any item
+  changes hands, and every leg rolls back if anything fails.
+
+### Data & config
+- State: `<world>/data/mercatus/` (`accounts.json`, `ledger.jsonl`,
+  `markets.json`, `shops.json`)
+- Config: `config/mercatus-server.toml` — plus new `shop.*` section (fee %,
+  max units/trade, price cap, cooldown, max distance).
 
 ### UI notes
 - Item names render with their actual texture sprite inline in chat

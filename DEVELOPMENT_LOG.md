@@ -1,5 +1,56 @@
 # Development Log
 
+## 2026-08-23 — Phase 4 complete: player shops
+
+### What changed
+- Core (`com.mercatus.core.shop`, zero MC imports): `Shop` model (position +
+  dimension anchor, BUY/SELL mode, item id string, unit price),
+  `ShopRepository`, and `ShopService` — synchronized money orchestration over
+  an abstract **`StockView`** interface (count/extract/insert/freeCapacity on
+  opaque item-id strings), keeping the core pure and unit-testable.
+- Trade semantics: SELL shops transfer buyer→owner (SHOP_PURCHASE) + fee sink;
+  BUY shops pay sellers from the owner's balance (SHOP_REVENUE) after
+  affordability check; fees destroyed as FEE. Partial fills clamp to held
+  stock / container capacity / inventory space.
+- Rollback correctness: item legs run first with compensating reinsertion if
+  any money leg throws; BUY-shop storage capacity is pre-checked so purchases
+  always fit.
+- Ownership: remove/reprice are owner-only (admin bypass flag); shops persist
+  atomically to `shops.json`; sequential ids survive restarts.
+- MC layer: `ShopInteractor` bridges containers via
+  `HopperBlockEntity.getContainerAt` (chests/doubles/barrels) and player
+  inventories into StockViews; targeting = look-at raycast then nearest within
+  configured radius; plain-items-only rule reused from market.
+- Commands: `/shop create|buy|sell|info|list|price|remove|help` (+op `list all`).
+- Config: new `shop.*` section (fee bp, max units/trade, price cap,
+  cooldown ms, max distance blocks).
+- New exception reasons: SHOP_NOT_FOUND / WRONG_MODE / NOT_OWNER /
+  STORAGE_FULL / INSUFFICIENT_ITEMS / INSUFFICIENT_SPACE.
+
+### Design notes
+- Shops anchor to vanilla containers instead of a custom block for MVP:
+  zero client assets, instant compat, chest IS the visible stock. A dedicated
+  shop block/GUI can replace the anchor later without touching core.
+- Container protection is out of scope this phase — pair with a protection
+  mod or trust rules; noted in README/docs next revision.
+
+### Tests performed
+80/80 passing. New ShopServiceTest (12): sequential ids, price cap,
+ownership enforcement, fee math both directions, partial fills from held
+stock and low stock, SHOP_STORAGE_FULL rejection, owner-insolvent sell
+rollback (items returned), buyer-insolvent buy rollback (stock restored),
+300-op conservation sweep.
+
+### Known problems / notes
+- No direct-container-open protection yet (players can still open chests).
+- Shop trade cooldown shares no state with market cooldown (intentional).
+
+### Next steps
+- Phase 5: sinks/sources + taxation framework, wealth statistics snapshots;
+  revisit shop reputation/licenses hooks designed into ShopService.
+
+---
+
 ## 2026-08-23 — Phase 3 complete: dynamics, history, rich market UI
 
 ### Research first (RESEARCH_UX.md)

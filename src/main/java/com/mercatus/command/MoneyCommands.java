@@ -93,6 +93,12 @@ public final class MoneyCommands {
             case UNKNOWN_GOOD -> "Unknown good.";
             case INSUFFICIENT_POOL -> "Not enough stock in the market pool.";
             case RATE_LIMITED -> "You're trading too fast — slow down a moment.";
+            case SHOP_NOT_FOUND -> "That shop no longer exists.";
+            case SHOP_WRONG_MODE -> "This shop doesn't trade in that direction.";
+            case SHOP_NOT_OWNER -> "You don't own this shop.";
+            case SHOP_STORAGE_FULL -> "The shop's storage is full.";
+            case INSUFFICIENT_ITEMS -> "You don't have enough of those items.";
+            case INSUFFICIENT_SPACE -> "Not enough inventory space.";
             case DUPLICATE_IDEMPOTENCY_KEY -> "Duplicate transaction.";
         };
         source.sendFailure(Component.literal(msg));

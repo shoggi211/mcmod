@@ -18,6 +18,12 @@ public class EconomyException extends RuntimeException {
         UNKNOWN_GOOD,
         INSUFFICIENT_POOL,
         RATE_LIMITED,
+        SHOP_NOT_FOUND,
+        SHOP_WRONG_MODE,
+        SHOP_NOT_OWNER,
+        SHOP_STORAGE_FULL,
+        INSUFFICIENT_ITEMS,
+        INSUFFICIENT_SPACE,
         DUPLICATE_IDEMPOTENCY_KEY
     }
 

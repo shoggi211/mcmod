@@ -83,6 +83,28 @@ public final class MercatusConfig {
             .defineList("market.customGoods", java.util.List.of(),
                 o -> o instanceof String);
 
+    // ----------------------------------------------------------------- shops
+
+    public static final ModConfigSpec.IntValue SHOP_FEE_BASIS_POINTS =
+        BUILDER.comment("Fee on player-shop trades in basis points (200 = 2%). Destroyed as a sink.")
+            .defineInRange("shop.feeBasisPoints", 200, 0, 5_000);
+
+    public static final ModConfigSpec.IntValue SHOP_MAX_UNITS_PER_TRADE =
+        BUILDER.comment("Maximum units per single shop trade.")
+            .defineInRange("shop.maxUnitsPerTrade", 576, 1, 100_000);
+
+    public static final ModConfigSpec.LongValue SHOP_MAX_UNIT_PRICE =
+        BUILDER.comment("Cap for per-unit shop prices (major units).")
+            .defineInRange("shop.maxUnitPrice", 10_000L, 1L, 90_000_000_000L);
+
+    public static final ModConfigSpec.LongValue SHOP_TRADE_COOLDOWN_MILLIS =
+        BUILDER.comment("Minimum delay between shop trades per player. 0 disables.")
+            .defineInRange("shop.tradeCooldownMillis", 500L, 0, 60_000);
+
+    public static final ModConfigSpec.DoubleValue SHOP_MAX_DISTANCE_BLOCKS =
+        BUILDER.comment("How far away (blocks) a targeted/nearest shop may be.")
+            .defineInRange("shop.maxDistanceBlocks", 8.0, 2.0, 64.0);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private MercatusConfig() {
@@ -114,6 +136,16 @@ public final class MercatusConfig {
 
     public static int marketTickIntervalTicks() {
         return MARKET_UPDATE_INTERVAL_TICKS.get();
+    }
+
+    /** Shop engine settings derived from config. */
+    public static com.mercatus.core.shop.ShopService.Settings toShopSettings() {
+        return new com.mercatus.core.shop.ShopService.Settings(
+            SHOP_FEE_BASIS_POINTS.get(),
+            SHOP_MAX_UNITS_PER_TRADE.get(),
+            SHOP_MAX_UNIT_PRICE.get() * 100L,
+            SHOP_TRADE_COOLDOWN_MILLIS.get(),
+            SHOP_MAX_DISTANCE_BLOCKS.get());
     }
 
     /**

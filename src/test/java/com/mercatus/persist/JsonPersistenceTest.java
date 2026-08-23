@@ -135,6 +135,33 @@ class JsonPersistenceTest {
     }
 
     @Test
+    void shopRegistrySurvivesRestart(@TempDir Path dir) {
+        var repo = new com.mercatus.persist.json.JsonShopRepository(
+            dir.resolve("shops.json"));
+        java.util.Map<Long, com.mercatus.core.shop.Shop> stores = new java.util.HashMap<>();
+        repo.load(stores);
+
+        UUID owner = UUID.randomUUID();
+        var created = new com.mercatus.core.shop.Shop(7L, owner, "minecraft:overworld",
+            100, 65, -200, com.mercatus.core.shop.Shop.TradeMode.SELL,
+            "minecraft:diamond", 64_00L, 1234567890L);
+        stores.put(created.id(), created);
+        repo.saveAll(stores);
+
+        java.util.Map<Long, com.mercatus.core.shop.Shop> reloaded = new java.util.HashMap<>();
+        new com.mercatus.persist.json.JsonShopRepository(
+            dir.resolve("shops.json")).load(reloaded);
+
+        var back = reloaded.get(7L);
+        org.junit.jupiter.api.Assertions.assertNotNull(back);
+        assertEquals(owner, back.ownerId());
+        assertEquals("minecraft:overworld", back.dimensionKey());
+        assertEquals(com.mercatus.core.shop.Shop.TradeMode.SELL, back.mode());
+        assertEquals(-200, back.z());
+        assertEquals(64_00L, back.unitPriceCents());
+    }
+
+    @Test
     void marketStateSurvivesRestart(@TempDir Path dir) {
         java.nio.file.Path marketFile = dir.resolve("markets.json");
 
