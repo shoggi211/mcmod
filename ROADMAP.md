@@ -12,14 +12,16 @@ Incremental phases. Each phase ships buildable, tested code.
   `/money` `/balance` `/pay`, admin `/economy give|take|set|stats|reload`,
   config (currency name/symbol, starting balance), full unit test suite.
 
-- **Phase 2 — Goods + markets + deterministic pricing**
-  Good registry (config + defaults for common items), market state per good,
-  exponential price model with floors/ceilings/smoothing (ECONOMY_MODEL.md),
-  `/market list|info|buy|sell`, market tick job.
+- **Phase 2 — Goods + markets + deterministic pricing** ✅
+  Good registry (34 default goods + config overrides), per-good market state
+  with real item pools (hard scarcity) and pressure-driven pricing,
+  exponential price model with floors/ceilings/per-unit EMA smoothing,
+  market tick job, `/market list|info|buy|sell`, admin `setbaseprice` /
+  `marketpool`.
 
 - **Phase 3 — Supply/demand dynamics + price history**
-  Mean reversion tuning, per-good history ring buffers, price movement stats,
-  rate limits/cooldowns, anti-manipulation tests.
+  Reversion tuning against simulation, per-good history ring buffers, price
+  movement stats, rate limits/cooldowns, anti-manipulation hardening.
 
 - **Phase 4 — Player shops**
   Server-authoritative shop blocks/entities: stock containers, owner-set

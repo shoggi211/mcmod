@@ -16,10 +16,11 @@ is server-configurable per good.
 
 ## 2. Price formula
 
-Raw multiplier from net stock:
+Raw multiplier from net stock pressure `S` (= units sold-to-market minus
+bought-from-market):
 
 ```
-m_raw(S) = exp(k · S)
+m_raw(S) = exp(−k · S)
 ```
 
 - Players sell to market → `S` rises → `m_raw` falls → price drops.
@@ -30,9 +31,13 @@ Clamped and smoothed:
 
 ```
 m_clamped = clamp(m_raw, F, C)
-m_eff    += α · (m_clamped − m_eff)          (per market tick, α = smoothing)
+m_eff    += α · (m_clamped − m_eff)          (per market tick AND per traded unit)
 price    = round(B · m_eff), min 1
 ```
+
+Execution detail: every traded unit advances S by one and takes one EMA step
+before its price is read, so quotes equal settlement prices at trade time and
+large trades glide along the curve instead of jumping (anti-manipulation).
 
 ## 3. Mean reversion (the feedback loop)
 

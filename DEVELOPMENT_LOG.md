@@ -1,5 +1,61 @@
 # Development Log
 
+## 2026-08-23 — Phase 2 complete: goods + markets + deterministic pricing
+
+### What changed
+- Core market package (zero MC imports): `GoodRegistry` (extensible, config
+  overridable), `MarketState` (pool + pressure + volumes), `PricingEngine`
+  (pure static math), `MarketService` (synchronized trades/ticks/quotes),
+  `DefaultGoods` (34-item starter catalog).
+- Two-layer market model:
+  - **Pool** = real units; selling fills it, buying drains it → hard scarcity.
+  - **Pressure S** = sold − bought; drives price via exp(−k·S); decays with a
+    configurable half-life (demand regeneration).
+- Execution model: every traded unit advances S and takes an EMA step before
+  its price is read → quotes equal settlement prices, large trades glide
+  along the curve instead of jumping (built-in anti-manipulation).
+- Money flows journalled: sells create gross−fee (MARKET_SALE) and destroy
+  fee (FEE sink); buys destroy gross+fee (MARKET_PURCHASE + FEE). First
+  explicit money sinks are live.
+- Persistence: `markets.json` (atomic writes) wired into runtime lifecycle
+  and autosave; state survives restarts (tested).
+- MC layer: `MarketController` — server-side inventory counting/removal/giving;
+  only *plain* items sellable (components patch must be empty: no enchants,
+  renames, damage). `/market list|info|buy|sell` with tab completion,
+  admin `/economy setbaseprice|marketpool`, market tick job on ServerTickEvent.
+- Config additions: elasticity, floor/ceiling multipliers, smoothing alpha,
+  reversion half-life, fee basis points, max units/trade, initial pool,
+  custom goods list (`"minecraft:id=price"`).
+
+### Bugs caught by the test suite during this phase
+1. **Pricing sign inversion**: engine computed e^(+k·S) so flooding a good
+   RAISED its price. Caught by monotonicity tests; fixed to e^(−k·S) and
+   ECONOMY_MODEL.md corrected (it had contradicted itself).
+2. **MARKET_PURCHASE missing from destruction types** — buys threw instead of
+   destroying currency.
+3. Double-counted pressure in trade settlement (stepPrice advanced per unit
+   AND applyTrade re-added totals) — restructured into advancePressure +
+   finalizeTrade.
+
+### Tests performed
+- 55/55 passing. New suites: PricingEngineTest (monotonicity, log-space
+  symmetry, clamps at extremes incl. ±∞ guard, EMA convergence, half-life
+  decay), MarketServiceTest (price response both directions, pool scarcity,
+  fee sinks journalled, conservation across 300 mixed ops, tick recovery to
+  base after ~10 half-lives, admin pool rules), GoodRegistryTest,
+  market-state persistence roundtrip.
+
+### Known problems / notes
+- `/economy setbaseprice` is runtime-only until restart (TOML stays source of
+  truth) — documented in command feedback.
+- Gradle 9 deprecation warnings originate in ModDevGradle (upstream).
+
+### Next steps
+- Phase 3: price-history ring buffers + movement stats, per-player rate
+  limits/cooldowns, reversion tuning harness, `/economy stats` expansion.
+
+---
+
 ## 2026-08-22 — Phase 0 complete, Phase 1 started
 
 ### What changed

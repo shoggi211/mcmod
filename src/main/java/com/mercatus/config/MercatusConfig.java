@@ -31,6 +31,50 @@ public final class MercatusConfig {
         BUILDER.comment("How often economy state is flushed to disk.")
             .defineInRange("persistence.autosaveIntervalSeconds", 60, 5, 3600);
 
+    // ---------------------------------------------------------------- market
+
+    public static final ModConfigSpec.IntValue MARKET_UPDATE_INTERVAL_TICKS =
+        BUILDER.comment("How often the market tick runs (pressure decay + smoothing).")
+            .defineInRange("market.updateIntervalTicks", 100, 20, 24_000);
+
+    public static final ModConfigSpec.DoubleValue MARKET_ELASTICITY =
+        BUILDER.comment("Price sensitivity: price multiplier = e^(elasticity * netStock).")
+            .defineInRange("market.elasticity", 0.0025, 0.0, 1.0);
+
+    public static final ModConfigSpec.DoubleValue MARKET_FLOOR_MULT =
+        BUILDER.comment("Minimum price multiplier relative to base price.")
+            .defineInRange("market.floorMultiplier", 0.25, 0.01, 1.0);
+
+    public static final ModConfigSpec.DoubleValue MARKET_CEIL_MULT =
+        BUILDER.comment("Maximum price multiplier relative to base price.")
+            .defineInRange("market.ceilingMultiplier", 4.0, 1.01, 1000.0);
+
+    public static final ModConfigSpec.DoubleValue MARKET_SMOOTHING_ALPHA =
+        BUILDER.comment("Per-unit/tick EMA factor toward the target multiplier (0-1].")
+            .defineInRange("market.smoothingAlpha", 0.15, 0.001, 1.0);
+
+    public static final ModConfigSpec.IntValue MARKET_REVERSION_HALF_LIFE_TICKS =
+        BUILDER.comment("Ticks for market pressure to halve (demand regeneration). 0 disables.")
+            .defineInRange("market.reversionHalfLifeTicks", 24_000, 0, 100_000_000);
+
+    public static final ModConfigSpec.IntValue MARKET_FEE_BASIS_POINTS =
+        BUILDER.comment("Market transaction fee in basis points (200 = 2%). Destroyed as a sink.")
+            .defineInRange("market.feeBasisPoints", 200, 0, 5_000);
+
+    public static final ModConfigSpec.IntValue MARKET_MAX_UNITS_PER_TRADE =
+        BUILDER.comment("Maximum units in a single /market buy or sell.")
+            .defineInRange("market.maxUnitsPerTrade", 576, 1, 100_000);
+
+    public static final ModConfigSpec.LongValue MARKET_INITIAL_POOL_UNITS =
+        BUILDER.comment("Starting pool size for a good the first time its market opens.")
+            .defineInRange("market.initialPoolUnits", 64, 0, 1_000_000_000L);
+
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> CUSTOM_GOODS =
+        BUILDER.comment("Custom/override goods, format \"minecraft:item_id=majorPrice\".",
+                "Example: \"minecraft:amethyst_shard=4\"")
+            .defineList("market.customGoods", java.util.List.of(),
+                o -> o instanceof String);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private MercatusConfig() {
@@ -42,6 +86,66 @@ public final class MercatusConfig {
             STARTING_BALANCE.get() * 100L,
             MAX_BALANCE.get() * 100L,
             MAX_SINGLE_TRANSACTION.get() * 100L);
+    }
+
+    /** Market engine settings derived from config. */
+    public static com.mercatus.core.market.MarketService.Settings toMarketSettings() {
+        double halfLife = MARKET_REVERSION_HALF_LIFE_TICKS.get();
+        return new com.mercatus.core.market.MarketService.Settings(
+            MARKET_ELASTICITY.get(),
+            MARKET_FLOOR_MULT.get(),
+            MARKET_CEIL_MULT.get(),
+            MARKET_SMOOTHING_ALPHA.get(),
+            com.mercatus.core.market.PricingEngine.lambdaFromHalfLife(halfLife),            MARKET_FEE_BASIS_POINTS.get(),
+            MARKET_MAX_UNITS_PER_TRADE.get(),
+            MARKET_INITIAL_POOL_UNITS.get());
+    }
+
+    public static int marketTickIntervalTicks() {
+        return MARKET_UPDATE_INTERVAL_TICKS.get();
+    }
+
+    /**
+     * Parses configured custom goods ("minecraft:item=majorPrice").
+     * Malformed lines are skipped (reported to log by caller).
+     */
+    public static java.util.List<com.mercatus.core.market.GoodRegistry.Good> customGoods() {
+        java.util.List<com.mercatus.core.market.GoodRegistry.Good> out = new java.util.ArrayList<>();
+        for (String line : CUSTOM_GOODS.get()) {
+            int eq = line.lastIndexOf('=');
+            if (eq <= 0 || eq == line.length() - 1) {
+                continue;
+            }
+            String id = line.substring(0, eq).trim().toLowerCase();
+            String pricePart = line.substring(eq + 1).trim();
+            try {
+                long major = Long.parseLong(pricePart);
+                if (!id.contains(":")) {
+                    id = "minecraft:" + id;
+                }
+                out.add(new com.mercatus.core.market.GoodRegistry.Good(
+                    id, defaultDisplayName(id), Math.max(1L, major) * 100L));
+            } catch (NumberFormatException ignored) {
+                // skip malformed line
+            }
+        }
+        return out;
+    }
+
+    private static String defaultDisplayName(String id) {
+        String tail = id.substring(id.indexOf(':') + 1);
+        String[] parts = tail.split("_");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (p.isEmpty()) {
+                continue;
+            }
+            if (!sb.isEmpty()) {
+                sb.append(' ');
+            }
+            sb.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1));
+        }
+        return sb.toString();
     }
 
     public static String currencyName() {

@@ -3,6 +3,7 @@ package com.mercatus.event;
 import com.mercatus.EconomyRuntime;
 import com.mercatus.MercatusMod;
 import com.mercatus.command.EconomyAdminCommands;
+import com.mercatus.command.MarketCommands;
 import com.mercatus.command.MoneyCommands;
 import com.mercatus.config.MercatusConfig;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,6 +24,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class GameEvents {
 
     private static int tickCounter = 0;
+    private static int marketTickCounter = 0;
 
     private GameEvents() {
     }
@@ -41,6 +43,7 @@ public final class GameEvents {
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         MoneyCommands.register(event.getDispatcher());
         EconomyAdminCommands.register(event.getDispatcher());
+        MarketCommands.register(event.getDispatcher());
     }
 
     @SubscribeEvent
@@ -60,6 +63,11 @@ public final class GameEvents {
         if (++tickCounter >= intervalTicks) {
             tickCounter = 0;
             EconomyRuntime.flush();
+        }
+        int marketInterval = MercatusConfig.marketTickIntervalTicks();
+        if (++marketTickCounter >= marketInterval) {
+            marketTickCounter = 0;
+            EconomyRuntime.market().tick();
         }
     }
 }

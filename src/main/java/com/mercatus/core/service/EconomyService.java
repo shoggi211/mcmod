@@ -47,7 +47,7 @@ public final class EconomyService {
     private static final Set<TxType> CREATION_TYPES = EnumSet.of(
         TxType.STARTING_GRANT, TxType.ADMIN_GRANT, TxType.DEPOSIT, TxType.MARKET_SALE);
     private static final Set<TxType> DESTRUCTION_TYPES = EnumSet.of(
-        TxType.ADMIN_TAKE, TxType.WITHDRAWAL, TxType.FEE, TxType.TAX);
+        TxType.ADMIN_TAKE, TxType.WITHDRAWAL, TxType.FEE, TxType.TAX, TxType.MARKET_PURCHASE);
     private static final Set<TxType> TRANSFER_TYPES = EnumSet.of(
         TxType.PAYMENT, TxType.SHOP_REVENUE, TxType.SHOP_PURCHASE, TxType.TRANSFER);
 

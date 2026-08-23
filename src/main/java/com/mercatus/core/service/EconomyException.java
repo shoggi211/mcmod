@@ -15,6 +15,8 @@ public class EconomyException extends RuntimeException {
         OVERFLOW,
         SELF_TRANSFER,
         UNKNOWN_ACCOUNT,
+        UNKNOWN_GOOD,
+        INSUFFICIENT_POOL,
         DUPLICATE_IDEMPOTENCY_KEY
     }
 

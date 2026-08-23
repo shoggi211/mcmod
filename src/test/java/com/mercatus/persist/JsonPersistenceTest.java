@@ -133,4 +133,38 @@ class JsonPersistenceTest {
         assertEquals(reloaded.totalSupplyCents(), credits - debits,
             "journal does not reconcile with balances after reload");
     }
+
+    @Test
+    void marketStateSurvivesRestart(@TempDir Path dir) {
+        java.nio.file.Path marketFile = dir.resolve("markets.json");
+
+        // One shared economy (persistent under dir) + market over markets.json.
+        var economy = freshService(dir);
+        UUID alice = UUID.randomUUID();
+        economy.getOrCreateAccount(alice, "Alice");
+
+        var registry = new com.mercatus.core.market.GoodRegistry();
+        registry.register(new com.mercatus.core.market.GoodRegistry.Good(
+            "minecraft:iron_ingot", "Iron Ingot", 300L));
+        var settings = new com.mercatus.core.market.MarketService.Settings(
+            0.0025, 0.25, 4.0, 0.15, 0.0 /*no decay*/, 200, 576, 64);
+        var market = new com.mercatus.core.market.MarketService(registry,
+            new com.mercatus.persist.json.JsonMarketStateRepository(marketFile),
+            economy, CLOCK, settings);
+
+        market.sell(alice, "minecraft:iron_ingot", 100);
+        var before = market.stateOf("minecraft:iron_ingot").orElseThrow();
+        long poolBefore = before.getPoolCount();
+        double multBefore = before.getSmoothedMultiplier();
+
+        // Fresh service over the same files must reproduce identical state.
+        var reloaded = new com.mercatus.core.market.MarketService(registry,
+            new com.mercatus.persist.json.JsonMarketStateRepository(marketFile),
+            economy, CLOCK, settings);
+        var after = reloaded.stateOf("minecraft:iron_ingot").orElseThrow();
+        assertEquals(poolBefore, after.getPoolCount());       // 64 initial + 100 sold
+        assertEquals(100.0, after.getNetStock(), 1e-9);
+        assertEquals(multBefore, after.getSmoothedMultiplier(), 1e-12);
+        assertEquals(100, after.getVolumeSoldUnits());
+    }
 }

@@ -2,10 +2,12 @@ package com.mercatus.command;
 
 import com.mercatus.EconomyRuntime;
 import com.mercatus.config.MercatusConfig;
+import com.mercatus.core.market.GoodRegistry;
 import com.mercatus.core.service.EconomyException;
 import com.mercatus.core.service.EconomyService;
 import com.mercatus.core.tx.TxType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -42,7 +44,72 @@ public final class EconomyAdminCommands {
                     .then(Commands.argument("amount", IntegerArgumentType.integer(0))
                         .executes(EconomyAdminCommands::set))))
             .then(Commands.literal("stats").executes(EconomyAdminCommands::stats))
-            .then(Commands.literal("reload").executes(EconomyAdminCommands::reload)));
+            .then(Commands.literal("reload").executes(EconomyAdminCommands::reload))
+            .then(Commands.literal("setbaseprice")
+                .then(Commands.argument("good", StringArgumentType.word())
+                    .suggests(MarketCommands.GOOD_SUGGESTIONS)
+                    .then(Commands.argument("majorPrice", IntegerArgumentType.integer(1))
+                        .executes(EconomyAdminCommands::setBasePrice))))
+            .then(Commands.literal("marketpool")
+                .then(Commands.argument("good", StringArgumentType.word())
+                    .suggests(MarketCommands.GOOD_SUGGESTIONS)
+                    .then(Commands.argument("count", IntegerArgumentType.integer(0))
+                        .executes(EconomyAdminCommands::marketPool)))));
+    }
+
+    /**
+     * Runtime base-price override. Config remains the source of truth across
+     * restarts; this is a live tuning lever.
+     */
+    private static int setBasePrice(CommandContext<CommandSourceStack> ctx)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        String goodId = StringArgumentType.getString(ctx, "good").toLowerCase();
+        long major = IntegerArgumentType.getInteger(ctx, "majorPrice");
+        try {
+            GoodRegistry registry = EconomyRuntime.market().registry();
+            String display = registry.find(goodId)
+                .map(GoodRegistry.Good::displayName)
+                .orElseGet(() -> {
+                    String tail = goodId.contains(":") ? goodId.substring(goodId.indexOf(':') + 1) : goodId;
+                    StringBuilder sb = new StringBuilder();
+                    for (String p : tail.split("_")) {
+                        if (!p.isEmpty()) {
+                            if (!sb.isEmpty()) {
+                                sb.append(' ');
+                            }
+                            sb.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1));
+                        }
+                    }
+                    return sb.toString();
+                });
+            registry.upsert(new GoodRegistry.Good(goodId, display, major * 100L));
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                "Base price of " + goodId + " set to " + EconomyRuntime.format(major * 100L)
+                    + " (runtime only; persist in config for permanence)."), true);
+            return 1;
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ctx.getSource().sendFailure(Component.literal(e.getMessage()));
+            return 0;
+        }
+    }
+
+    /** Admin liquidity lever: set a market pool to an exact size. */
+    private static int marketPool(CommandContext<CommandSourceStack> ctx)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        String goodId = StringArgumentType.getString(ctx, "good");
+        long count = IntegerArgumentType.getInteger(ctx, "count");
+        try {
+            if (EconomyRuntime.market().registry().find(goodId).isEmpty()) {
+                ctx.getSource().sendFailure(Component.literal("Unknown good: " + goodId));
+                return 0;
+            }
+            EconomyRuntime.market().adminSetPool(goodId, count);
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                "Pool for " + goodId + " set to " + count + " units."), true);
+            return 1;
+        } catch (EconomyException e) {
+            return MoneyCommands.fail(ctx.getSource(), e);
+        }
     }
 
     private static int give(CommandContext<CommandSourceStack> ctx)
@@ -99,6 +166,7 @@ public final class EconomyAdminCommands {
     private static int reload(CommandContext<CommandSourceStack> ctx) {
         try {
             EconomyRuntime.svc().updateSettings(MercatusConfig.toSettings());
+            EconomyRuntime.market().updateSettings(MercatusConfig.toMarketSettings());
             EconomyRuntime.flush();
             ctx.getSource().sendSuccess(() -> Component.literal(
                 "Mercatus configuration reloaded."), true);
