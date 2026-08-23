@@ -149,6 +149,12 @@ public final class MercatusConfig {
         BUILDER.comment("Minimum delay between order actions per player. 0 disables.")
             .defineInRange("order.cooldownMillis", 500L, 0, 60_000);
 
+    // ----------------------------------------------------------------- stats
+
+    public static final ModConfigSpec.IntValue STATS_SAMPLE_INTERVAL_TICKS =
+        BUILDER.comment("How often an economy snapshot is recorded (600 = 30s).")
+            .defineInRange("stats.sampleIntervalTicks", 600, 100, 240_000);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private MercatusConfig() {

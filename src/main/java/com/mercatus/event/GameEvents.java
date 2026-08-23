@@ -28,6 +28,8 @@ public final class GameEvents {
     private static int tickCounter = 0;
     private static int marketTickCounter = 0;
     private static int wealthTaxCounter = 0;
+    private static int statsSampleCounter = 0;
+    private static long lastStatsFlushSampleCount = 0;
 
     private GameEvents() {
     }
@@ -85,6 +87,25 @@ public final class GameEvents {
                 100L /*min levy: 1 major unit*/);
             if (result.accountsLevied() > 0) {
                 com.mercatus.EconomyRuntime.flush();
+            }
+        }
+        int statsInterval = MercatusConfig.STATS_SAMPLE_INTERVAL_TICKS.get();
+        if (++statsSampleCounter >= statsInterval) {
+            statsSampleCounter = 0;
+            var svc = EconomyRuntime.svc();
+            EconomyRuntime.stats().sample(new com.mercatus.core.stats.StatsSnapshot(
+                EconomyRuntime.tickSeq(),
+                System.currentTimeMillis(),
+                svc.totalSupplyCents(),
+                svc.createdByType().values().stream().mapToLong(Long::longValue).sum(),
+                svc.destroyedByType().values().stream().mapToLong(Long::longValue).sum(),
+                svc.transactionsLastHour(),
+                EconomyRuntime.market().unitsTradedLastHour()));
+            // Persist snapshot history roughly every hour of samples.
+            long size = EconomyRuntime.stats().size();
+            if (size - lastStatsFlushSampleCount >= 60) {
+                lastStatsFlushSampleCount = size;
+                EconomyRuntime.flush();
             }
         }
     }

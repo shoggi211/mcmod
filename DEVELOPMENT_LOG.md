@@ -1,5 +1,48 @@
 # Development Log
 
+## 2026-08-23 — Phase 7 complete: statistics deepening + admin tooling
+
+### What changed
+- Core stats (`com.mercatus.core.stats`): `StatsSnapshot` + `StatsService`
+  bounded ring (720 samples ≈ 6h at default 30s cadence) with derived-rate
+  queries (`rateOver(minutes)` → per-minute created/destroyed); restore trims
+  from the oldest side so restarts keep the newest history.
+- Persistence: `stats_history.json` (atomic) written on periodic flush
+  (~every 60 samples) and server stop; the sampling path never touches disk.
+- Market activity: rolling hourly traded-units counter in `MarketService`
+  (same minute-bucket pattern as EconomyService), surfaced in snapshots and
+  `/economy stats`.
+- Export: pure `CsvExport` builders (RFC-4180 escaping, major-unit balances)
+  for accounts / ledger tail / snapshot history; `/economy export` writes
+  timestamped CSVs under `<world>/data/mercatus/export/`.
+- Audit: `/economy audit <player>` prints latest ledger entries touching a
+  player (newest first), backed by new `LedgerRepository.tail(n)` default +
+  efficient override; `EconomyService.recentLedger(For)` bound to 50k/20k rows.
+- Commands: expanded `/economy stats` (+hourly volume, supply trend),
+  new `/economy history <count>`, `/economy export`, `/economy audit`.
+- Config: `stats.sampleIntervalTicks` (default 600).
+
+### Bugs caught by tests this phase
+1. Snapshot-restore kept the OLDEST samples when over capacity instead of the
+   newest — fixed to trim from the head.
+
+### Tests performed
+107/107 passing. New StatsAndExportTest (7): ring capacity/drop-oldest,
+restore trimming direction, rate math over a window, rate null-safety,
+CSV escaping (commas/quotes/major-unit conversion), ledger CSV columns,
+market hourly-volume roll-over via mutable clock.
+
+### Known problems / notes
+- `tail()` default scans the full stream; JSON impl keeps entries in memory
+  so cost is a sort of in-memory data — fine at expected scales.
+- Hourly counters reset semantics unchanged (window-based, not persisted).
+
+### Next steps
+- Phase 8: regional markets (region-keyed market instances, transport
+  arbitrage gameplay).
+
+---
+
 ## 2026-08-23 — Phase 6 complete: escrowed order book (+ publishing infra)
 
 ### Publishing research & infrastructure

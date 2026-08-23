@@ -77,6 +77,40 @@ public final class MarketService {
     private final Map<java.util.UUID, Long> lastTradeAt = new java.util.HashMap<>();
     /** Monotonic market tick counter; keys the price history ring buffers. */
     private long tickSeq = 0;
+    /** Rolling per-minute traded-units buckets (last hour). */
+    private final long[] volumeBuckets = new long[60];
+    private long currentMinuteStart = Long.MIN_VALUE;
+
+    private void ageVolumeBuckets() {
+        long minute = clock.millis() / 60_000L;
+        if (currentMinuteStart == Long.MIN_VALUE) {
+            currentMinuteStart = minute;
+            return;
+        }
+        if (minute != currentMinuteStart) {
+            long shift = Math.min(minute - currentMinuteStart, volumeBuckets.length);
+            for (long s = 0; s < shift; s++) {
+                System.arraycopy(volumeBuckets, 1, volumeBuckets, 0, volumeBuckets.length - 1);
+                volumeBuckets[volumeBuckets.length - 1] = 0;
+            }
+            currentMinuteStart = minute;
+        }
+    }
+
+    private void noteVolume(long units) {
+        ageVolumeBuckets();
+        volumeBuckets[volumeBuckets.length - 1] += units;
+    }
+
+    /** Market activity: units traded in roughly the last hour. Read-only. */
+    public synchronized long unitsTradedLastHour() {
+        ageVolumeBuckets();
+        long sum = 0;
+        for (long v : volumeBuckets) {
+            sum += v;
+        }
+        return sum;
+    }
 
     public MarketService(GoodRegistry registry, MarketStateRepository repository,
                          EconomyService economy, Clock clock, Settings settings) {
@@ -154,6 +188,7 @@ public final class MarketService {
 
         st.finalizeTrade(true, units, st.getSmoothedMultiplier(), now());
         markTraded(playerId);
+        noteVolume(units);
         persist();
         return new TradeReceipt(goodId, units, gross, fees, net, first, last);
     }
@@ -215,6 +250,7 @@ public final class MarketService {
 
         st.finalizeTrade(false, units, st.getSmoothedMultiplier(), now());
         markTraded(playerId);
+        noteVolume(units);
         persist();
         return new TradeReceipt(goodId, units, gross, fees, gross + fees, first, last);
     }

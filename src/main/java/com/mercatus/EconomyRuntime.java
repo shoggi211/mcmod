@@ -8,11 +8,13 @@ import com.mercatus.core.market.MarketService;
 import com.mercatus.core.service.EconomyService;
 import com.mercatus.core.money.MoneyMath;
 import com.mercatus.core.shop.ShopService;
+import com.mercatus.core.stats.StatsService;
 import com.mercatus.persist.json.JsonAccountRepository;
 import com.mercatus.persist.json.JsonLedgerRepository;
 import com.mercatus.core.orders.OrderBookService;
 import com.mercatus.persist.json.JsonMarketStateRepository;
 import com.mercatus.persist.json.JsonOrderRepository;
+import com.mercatus.persist.json.JsonStatsHistoryRepository;
 import com.mercatus.persist.json.JsonShopRepository;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
@@ -33,8 +35,19 @@ public final class EconomyRuntime {
     private static volatile MarketService market;
     private static volatile ShopService shops;
     private static volatile OrderBookService orders;
+    private static volatile StatsService stats;
+    private static volatile Path dataDir;
     /** Shared monotonic market-tick sequence; advanced by the tick handler. */
     private static volatile long marketTickSeq = 0;
+
+    /** Directory for admin CSV exports. */
+    public static Path exportDir() {
+        Path d = dataDir;
+        if (d == null) {
+            throw new IllegalStateException("economy not started");
+        }
+        return d.resolve("export");
+    }
 
     public static long tickSeq() {
         return marketTickSeq;
@@ -50,6 +63,7 @@ public final class EconomyRuntime {
     public static void start(MinecraftServer server) {
         Path dir = server.getWorldPath(LevelResource.ROOT)
             .resolve("data").resolve("mercatus");
+        dataDir = dir;
         AccountRepository accounts = new JsonAccountRepository(dir.resolve("accounts.json"));
         JsonLedgerRepository ledger = new JsonLedgerRepository(dir.resolve("ledger.jsonl"));
         accounts.load();
@@ -74,6 +88,9 @@ public final class EconomyRuntime {
         orders = new OrderBookService(
             new JsonOrderRepository(dir.resolve("orders.json")),
             service, Clock.systemUTC(), MercatusConfig.toOrderSettings());
+
+        stats = new StatsService(720,
+            new JsonStatsHistoryRepository(dir.resolve("stats_history.json")).load());
     }
 
     public static void stop() {
@@ -81,6 +98,7 @@ public final class EconomyRuntime {
         service = null;
         market = null;
         orders = null;
+        stats = null;
         shops = null;
         goods = null;
     }
@@ -134,6 +152,14 @@ public final class EconomyRuntime {
         return o;
     }
 
+    public static StatsService stats() {
+        StatsService s = stats;
+        if (s == null) {
+            throw new IllegalStateException("economy not started");
+        }
+        return s;
+    }
+
     public static boolean isRunning() {
         return service != null && market != null && shops != null && orders != null;
     }
@@ -143,4 +169,5 @@ public final class EconomyRuntime {
         return MercatusConfig.currencySymbol() + MoneyMath.toDecimalString(cents);
     }
 }
+
 

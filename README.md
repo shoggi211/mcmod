@@ -4,11 +4,11 @@ A deterministic, server-authoritative economy mod for Minecraft **1.21.11**
 (NeoForge 21.11.x). No AI, no ML, no external services — every economic
 outcome follows from configured rules and real player activity.
 
-## Status: Phase 6 (escrowed order book)
+## Status: Phase 7 (statistics deepening + admin tooling)
 
-Wallets, payments, a living market, player shops, taxation — and now an
-**escrowed limit-order book**: players post BUY/SELL orders that hold real
-items or real money until filled or cancelled.
+Full analytics stack: live stats, persisted snapshot history with derived
+rates, wealth distribution, CSV export for external analysis, per-player
+audit trail.
 
 ### Commands
 | Command | Description |
@@ -17,21 +17,21 @@ items or real money until filled or cancelled.
 | `/pay <player> <amount>` | Transfer money (payment tax applies above threshold) |
 | `/market …` | Server market: list / info / top / buy / sell |
 | `/shop …` | Player shops: create / buy / sell / info / price / remove / list |
-| `/order place <buy\|sell> <price> <qty>` | Hold an item → post an order (SELL escrows items, BUY escrows money) |
-| `/order list [item]` / `/order mine` | Browse the book / your open orders |
-| `/order fill <id> [qty]` | Take the other side (partial fills supported) |
-| `/order cancel <id>` | Cancel: items return / escrow refunds |
-| `/economy stats` / `/economy wealth` / `/economy tax` | Admin analytics (op 2) |
+| `/order …` | Order book: place / list / mine / fill / cancel |
+| `/economy stats` | Supply, created/destroyed, hourly txns + market volume, supply trend, movers (op 2) |
+| `/economy history <count>` | Recent snapshot table (supply, flows, activity) (op 2) |
+| `/economy wealth` | Mean/median/top-5/quintile shares (op 2) |
+| `/economy tax` | Tax configuration + totals (op 2) |
+| `/economy export` | CSV export: accounts, ledger tail, snapshot history → `<world>/data/mercatus/export/` (op 2) |
+| `/economy audit <player>` | Recent ledger entries touching a player — exploit investigation (op 2) |
 | `/economy give\|take\|set`, `/economy setbaseprice`, `/economy marketpool`, `/economy reload` | Admin tools (op 2) |
 
-### Order book semantics
-- SELL orders: items leave your inventory into the order at placement;
-  buyers pay you gross + fee; cancel returns unsold items.
-- BUY orders: your money is locked at placement (ORDER_ESCROW); sellers
-  deliver goods and receive payout from escrow; cancel refunds the remainder.
-- Self-trading is blocked; fills are partial-fill friendly; every leg is
-  journalled (`ORDER_ESCROW`/`ORDER_REFUND`/`ORDER_PAYOUT`/`ORDER_TRADE`).
-- Auctions and contracts are deliberately deferred (see ROADMAP).
+### Statistics internals
+- Snapshots sampled every `stats.sampleIntervalTicks` (default 600 = 30s),
+  kept in a bounded ring of 720 (~6h at default cadence), persisted to
+  `stats_history.json` on flush — trends survive restarts.
+- Creation/destruction rates derive from snapshot deltas over any window.
+- CSV exports are RFC-4180 escaped; ledger tail capped at 5k rows per export.
 
 ### Taxation & sinks (all journalled as explicit sink types)
 - **Payment tax**: % of `/pay` transfers above a free threshold; recipient

@@ -147,6 +147,28 @@ public final class EconomyService {
         return ledger.size();
     }
 
+    /** Read-only view of all accounts (for export/audit tooling). */
+    public java.util.Collection<Account> allAccounts() {
+        return accounts.all();
+    }
+
+    /** Most recent journal entries, oldest first (bounded). */
+    public List<LedgerEntry> recentLedger(int maxEntries) {
+        return ledger.tail(Math.min(Math.max(1, maxEntries), 50_000));
+    }
+
+    /** Most recent entries touching the given account, newest first. */
+    public synchronized List<LedgerEntry> recentLedgerFor(UUID accountId, int maxEntries) {
+        var stream = ledger.tail(20_000).stream()
+            .filter(e -> accountId.equals(e.primary())
+                || accountId.equals(e.counterparty()));
+        // newest first for audit readability
+        var list = stream.sorted(java.util.Comparator.comparingLong(LedgerEntry::id).reversed())
+            .limit(Math.max(1, maxEntries))
+            .toList();
+        return list;
+    }
+
     // ------------------------------------------------------ phase 5: taxation
 
     /** Tax (in cents) levied on a payment of {@code cents}, or 0 if exempt. */

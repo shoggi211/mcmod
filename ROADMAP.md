@@ -46,9 +46,11 @@ Incremental phases. Each phase ships buildable, tested code.
   `/order place|list|mine|fill|cancel`, `orders.json` persistence.
   *Auctions and contracts deferred to a later phase by design.*
 
-- **Phase 7 — Economic statistics + admin tooling**
-  Money supply, creation/destruction rates, trade volume leaders, fastest
-  movers; `/economy stats` expansion; data export.
+- **Phase 7 — Statistics + admin tooling** ✅
+  Persisted snapshot history (bounded ring, survives restarts) with derived
+  creation/destruction rates, rolling hourly market-volume counter,
+  `/economy history`, `/economy export` (RFC-4180 CSV: accounts / ledger tail /
+  snapshots), `/economy audit <player>` for exploit investigation.
 
 - **Phase 8 — Regional markets**
   Region-keyed market instances, transport/arbitrage gameplay.

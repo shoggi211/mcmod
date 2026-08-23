@@ -49,6 +49,13 @@ public final class EconomyAdminCommands {
             .then(Commands.literal("reload").executes(EconomyAdminCommands::reload))
             .then(Commands.literal("wealth").executes(EconomyAdminCommands::wealth))
             .then(Commands.literal("tax").executes(EconomyAdminCommands::taxInfo))
+            .then(Commands.literal("history")
+                .then(Commands.argument("count", IntegerArgumentType.integer(1, 60))
+                    .executes(EconomyAdminCommands::history)))
+            .then(Commands.literal("export").executes(EconomyAdminCommands::exportCsv))
+            .then(Commands.literal("audit")
+                .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                    .executes(EconomyAdminCommands::audit)))
             .then(Commands.literal("setbaseprice")
                 .then(Commands.argument("good", StringArgumentType.word())
                     .suggests(MarketCommands.GOOD_SUGGESTIONS)
@@ -227,6 +234,96 @@ public final class EconomyAdminCommands {
         } catch (EconomyException e) {
             return MoneyCommands.fail(ctx.getSource(), e);
         }
+    }
+
+    /** Recent snapshot history table. */
+    private static int history(CommandContext<CommandSourceStack> ctx) {
+        int count = IntegerArgumentType.getInteger(ctx, "count");
+        var snaps = EconomyRuntime.stats().snapshots();
+        if (snaps.isEmpty()) {
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                "No snapshots yet (they record every "
+                    + MercatusConfig.STATS_SAMPLE_INTERVAL_TICKS.get() + " ticks)."), false);
+            return 1;
+        }
+        StringBuilder sb = new StringBuilder("=== Economy history (last ")
+            .append(Math.min(count, snaps.size())).append(") ===\n");
+        var tail = snaps.subList(Math.max(0, snaps.size() - count), snaps.size());
+        for (var s : tail) {
+            sb.append(" supply ").append(EconomyRuntime.format(s.supplyCents()))
+                .append(" | +").append(EconomyRuntime.format(s.createdTotalCents()))
+                .append(" | -").append(EconomyRuntime.format(s.destroyedTotalCents()))
+                .append(" | tx/h ").append(s.transactionsLastHour())
+                .append(" | vol/h ").append(s.marketUnitsLastHour())
+                .append('\n');
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
+        return 1;
+    }
+
+    /** Exports accounts + recent ledger to CSV under the world's data dir. */
+    private static int exportCsv(CommandContext<CommandSourceStack> ctx) {
+        try {
+            var svc = EconomyRuntime.svc();
+            java.nio.file.Path dir = com.mercatus.EconomyRuntime.exportDir();
+            java.nio.file.Files.createDirectories(dir);
+            long stamp = System.currentTimeMillis();
+
+            java.nio.file.Path accountsFile = dir.resolve("accounts_" + stamp + ".csv");
+            java.nio.file.Files.writeString(accountsFile,
+                com.mercatus.core.stats.CsvExport.accounts(svc.allAccounts()));
+
+            java.nio.file.Path ledgerFile = dir.resolve("ledger_tail_" + stamp + ".csv");
+            java.nio.file.Files.writeString(ledgerFile,
+                com.mercatus.core.stats.CsvExport.ledger(
+                    EconomyRuntime.svc().recentLedger(5_000)));
+
+            java.nio.file.Path statsFile = dir.resolve("stats_history_" + stamp + ".csv");
+            StringBuilder sb = new StringBuilder("seq,epoch_ms,supply_minor,created_minor,destroyed_minor,tx_last_hour,market_units_last_hour\n");
+            for (var s : EconomyRuntime.stats().snapshots()) {
+                sb.append(s.seq()).append(',').append(s.epochMs()).append(',')
+                    .append(s.supplyCents()).append(',').append(s.createdTotalCents())
+                    .append(',').append(s.destroyedTotalCents()).append(',')
+                    .append(s.transactionsLastHour()).append(',')
+                    .append(s.marketUnitsLastHour()).append('\n');
+            }
+            java.nio.file.Files.writeString(statsFile, sb.toString());
+
+            final String msg = "Exported:\n" + accountsFile + "\n" + ledgerFile + "\n" + statsFile;
+            ctx.getSource().sendSuccess(() -> Component.literal(msg), true);
+            return 1;
+        } catch (java.io.IOException e) {
+            ctx.getSource().sendFailure(Component.literal("Export failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    /** Recent ledger entries touching a player — exploit investigation tool. */
+    private static int audit(CommandContext<CommandSourceStack> ctx)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var targets = GameProfileArgument.getGameProfiles(ctx, "player");
+        if (targets.size() != 1) {
+            ctx.getSource().sendFailure(Component.literal("Specify exactly one player."));
+            return 0;
+        }
+        java.util.UUID id = targets.iterator().next().id();
+        var entries = EconomyRuntime.svc().recentLedgerFor(id, 25);
+        if (entries.isEmpty()) {
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                "No recent ledger activity found."), false);
+            return 1;
+        }
+        StringBuilder sb = new StringBuilder("=== Audit: ").append(targets.iterator().next().name())
+            .append(" (latest ").append(entries.size()).append(") ===\n");
+        for (var e : entries) {
+            sb.append('#').append(e.id()).append(' ')
+                .append(e.type()).append(' ').append(e.flow()).append(' ')
+                .append(EconomyRuntime.format(e.amountCents()))
+                .append(" → balance ").append(EconomyRuntime.format(e.resultingBalanceCents()))
+                .append("  \"").append(e.memo()).append("\"\n");
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
+        return 1;
     }
 
     private static int reload(CommandContext<CommandSourceStack> ctx) {

@@ -33,4 +33,12 @@ public interface LedgerRepository {
     long size();
 
     Stream<LedgerEntry> stream();
+
+    /** Most recent {@code maxEntries} entries, oldest first. */
+    default java.util.List<LedgerEntry> tail(int maxEntries) {
+        java.util.List<LedgerEntry> all = stream()
+            .sorted(java.util.Comparator.comparingLong(LedgerEntry::id)).toList();
+        int from = Math.max(0, all.size() - maxEntries);
+        return all.subList(from, all.size());
+    }
 }
