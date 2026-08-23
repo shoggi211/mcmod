@@ -234,6 +234,7 @@ public final class EconomyAdminCommands {
             EconomyRuntime.svc().updateSettings(MercatusConfig.toSettings());
             EconomyRuntime.market().updateSettings(MercatusConfig.toMarketSettings());
             EconomyRuntime.shopService().updateSettings(MercatusConfig.toShopSettings());
+            EconomyRuntime.orders().updateSettings(MercatusConfig.toOrderSettings());
             EconomyRuntime.flush();
             ctx.getSource().sendSuccess(() -> Component.literal(
                 "Mercatus configuration reloaded."), true);

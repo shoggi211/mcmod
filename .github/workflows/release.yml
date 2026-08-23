@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '*+*'
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        run: ./gradlew build --no-daemon
+
+      - name: Publish to Modrinth, CurseForge, and GitHub Releases
+        uses: Kira-NT/mc-publish@v3
+        with:
+          # Fill these in after creating the projects (see PUBLISHING.md):
+          modrinth-id: REPLACE_WITH_MODRINTH_PROJECT_ID
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          curseforge-id: "0"
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+          loaders: |
+            neoforge
+          game-versions: |
+            1.21.11
+          environment: server?
+          java: |
+            21
+          retry-attempts: 3
+          retry-delay: 10000
+          fail-mode: fail

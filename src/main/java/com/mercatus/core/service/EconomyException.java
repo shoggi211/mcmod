@@ -24,6 +24,8 @@ public class EconomyException extends RuntimeException {
         SHOP_STORAGE_FULL,
         INSUFFICIENT_ITEMS,
         INSUFFICIENT_SPACE,
+        ORDER_NOT_FOUND,
+        ORDER_WRONG_SIDE,
         DUPLICATE_IDEMPOTENCY_KEY
     }
 

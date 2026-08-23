@@ -5,6 +5,7 @@ import com.mercatus.MercatusMod;
 import com.mercatus.command.EconomyAdminCommands;
 import com.mercatus.command.MarketCommands;
 import com.mercatus.command.MoneyCommands;
+import com.mercatus.command.OrderCommands;
 import com.mercatus.command.ShopCommands;
 import com.mercatus.config.MercatusConfig;
 import net.minecraft.server.level.ServerPlayer;
@@ -47,6 +48,7 @@ public final class GameEvents {
         EconomyAdminCommands.register(event.getDispatcher());
         MarketCommands.register(event.getDispatcher());
         ShopCommands.register(event.getDispatcher());
+        OrderCommands.register(event.getDispatcher());
     }
 
     @SubscribeEvent

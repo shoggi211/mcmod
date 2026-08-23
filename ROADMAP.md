@@ -39,8 +39,12 @@ Incremental phases. Each phase ships buildable, tested code.
   shares/top-N), rolling hourly transaction counter, supply-trend history;
   `/economy wealth` + `/economy tax` + expanded stats.
 
-- **Phase 6 — Orders/auctions/contracts**
-  Escrowed buy/sell orders on the transaction architecture from Phases 1–2.
+- **Phase 6 — Orders/escrow** ✅
+  Escrowed limit-order book: SELL orders escrow items, BUY orders lock
+  currency (ORDER_ESCROW sink → ORDER_PAYOUT/ORDER_REFUND sources), partial
+  fills, self-trade prevention, cancellation with full restitution,
+  `/order place|list|mine|fill|cancel`, `orders.json` persistence.
+  *Auctions and contracts deferred to a later phase by design.*
 
 - **Phase 7 — Economic statistics + admin tooling**
   Money supply, creation/destruction rates, trade volume leaders, fastest

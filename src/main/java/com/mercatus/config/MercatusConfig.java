@@ -131,6 +131,24 @@ public final class MercatusConfig {
         BUILDER.comment("How often the wealth-tax pass runs.")
             .defineInRange("tax.wealthIntervalTicks", 24_000, 20, 10_000_000);
 
+    // ---------------------------------------------------------------- orders
+
+    public static final ModConfigSpec.IntValue ORDER_FEE_BASIS_POINTS =
+        BUILDER.comment("Fee on order fills in basis points (200 = 2%). Destroyed as a sink.")
+            .defineInRange("order.feeBasisPoints", 200, 0, 5_000);
+
+    public static final ModConfigSpec.IntValue ORDER_MAX_UNITS =
+        BUILDER.comment("Maximum units per placed order.")
+            .defineInRange("order.maxUnitsPerOrder", 2304, 1, 100_000);
+
+    public static final ModConfigSpec.LongValue ORDER_MAX_UNIT_PRICE =
+        BUILDER.comment("Cap for per-unit order prices (major units).")
+            .defineInRange("order.maxUnitPrice", 10_000L, 1L, 90_000_000_000L);
+
+    public static final ModConfigSpec.LongValue ORDER_COOLDOWN_MILLIS =
+        BUILDER.comment("Minimum delay between order actions per player. 0 disables.")
+            .defineInRange("order.cooldownMillis", 500L, 0, 60_000);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private MercatusConfig() {
@@ -175,6 +193,15 @@ public final class MercatusConfig {
             SHOP_TRADE_COOLDOWN_MILLIS.get(),
             SHOP_MAX_DISTANCE_BLOCKS.get(),
             SHOP_LICENSE_FEE.get() * 100L);
+    }
+
+    /** Order book settings derived from config. */
+    public static com.mercatus.core.orders.OrderBookService.Settings toOrderSettings() {
+        return new com.mercatus.core.orders.OrderBookService.Settings(
+            ORDER_FEE_BASIS_POINTS.get(),
+            ORDER_MAX_UNITS.get(),
+            ORDER_MAX_UNIT_PRICE.get() * 100L,
+            ORDER_COOLDOWN_MILLIS.get());
     }
 
     /**

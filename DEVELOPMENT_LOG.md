@@ -1,5 +1,56 @@
 # Development Log
 
+## 2026-08-23 — Phase 6 complete: escrowed order book (+ publishing infra)
+
+### Publishing research & infrastructure
+- Researched the 2026 standard pipeline: GitHub tag → Actions build →
+  `Kira-NT/mc-publish@v3` publishing to Modrinth + CurseForge + GitHub
+  Releases simultaneously. Verified inputs (auto-detection from mods.toml,
+  environment tokens, game-version filters) from upstream README.
+- Added `PUBLISHING.md` (accounts, tokens with minimal scopes, CF moderation
+  queue notes, manual route, description skeleton, versioning conventions)
+  and `.github/workflows/release.yml` (needs MODRINTH_TOKEN,
+  CURSEFORGE_TOKEN secrets + project ids after first project creation).
+- Jar naming now `<mod_version>+<minecraft_version>` per ecosystem convention.
+
+### What changed (Phase 6)
+- Core (`com.mercatus.core.orders`): `Order` model, `OrderRepository`,
+  `OrderBookService` — escrowed limit orders on a synchronized book:
+  - SELL: items extracted into the order at placement; buyers transfer
+    gross to owner (ORDER_TRADE) + fee; cancel returns items.
+  - BUY: money locked at placement (ORDER_ESCROW sink); sellers deliver and
+    draw ORDER_PAYOUT; cancel refunds remainder (ORDER_REFUND).
+  - Partial fills clamp to remaining/stock/space; self-trade blocked;
+    per-player cooldowns; fee convention matches shops (filler pays).
+- New TxTypes: ORDER_ESCROW / ORDER_REFUND / ORDER_PAYOUT / ORDER_TRADE wired
+  into creation/destruction/transfer sets.
+- Persistence: `orders.json` atomic writes; sequential ids survive restarts.
+- Commands: `/order place|list [item]|mine|fill <id> [qty]|cancel <id>|help`.
+- Config: new `order.*` section; reload refreshes order settings too.
+
+### Bugs caught by tests this phase
+Two assertion-baseline errors in my own tests (forgotten starting grants in
+expected balances) — service math verified correct both times via ledger
+replay. No production defects this phase.
+
+### Tests performed
+100/100 passing. New OrderBookTest (10): item/money escrow at placement,
+fills with fee math both directions, partial-fill clamping, fully-filled
+rejection, self-trade blocks, owner-only cancellation with admin bypass,
+cancel restitution for items AND escrow, 300-op mixed conservation sweep.
+
+### Known problems / notes
+- SELL-order item escrow is abstract (units leave inventory, held by the
+  order record) — documented; no physical buffer container exists.
+- Auctions/contracts intentionally deferred.
+- Release workflow is inert until project IDs + tokens are configured.
+
+### Next steps
+- Phase 7: statistics deepening (per-period exports, richest-player
+  history), admin tooling polish; then Phase 8 regional markets.
+
+---
+
 ## 2026-08-23 — Phase 5 complete: taxation, sinks/sources, wealth statistics
 
 ### What changed

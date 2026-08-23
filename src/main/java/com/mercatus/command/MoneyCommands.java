@@ -99,6 +99,8 @@ public final class MoneyCommands {
             case SHOP_STORAGE_FULL -> "The shop's storage is full.";
             case INSUFFICIENT_ITEMS -> "You don't have enough of those items.";
             case INSUFFICIENT_SPACE -> "Not enough inventory space.";
+            case ORDER_NOT_FOUND -> "That order no longer exists.";
+            case ORDER_WRONG_SIDE -> "That order is on the other side of the book.";
             case DUPLICATE_IDEMPOTENCY_KEY -> "Duplicate transaction.";
         };
         source.sendFailure(Component.literal(msg));

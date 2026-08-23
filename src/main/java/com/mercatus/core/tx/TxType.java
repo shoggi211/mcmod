@@ -28,6 +28,14 @@ public enum TxType {
     MARKET_SALE,
     /** Charge for buying goods from the market. */
     MARKET_PURCHASE,
+    /** Currency locked when placing a buy order (sink until refunded/traded). */
+    ORDER_ESCROW,
+    /** Refund of unfilled buy-order escrow (source). */
+    ORDER_REFUND,
+    /** Payout received for filling a buy order (source, from escrow). */
+    ORDER_PAYOUT,
+    /** Payment exchanged when a sell order is filled (transfer). */
+    ORDER_TRADE,
     /** Shop revenue received (transfer-like; shop phase). */
     SHOP_REVENUE,
     /** Shop purchase paid (transfer-like; shop phase). */

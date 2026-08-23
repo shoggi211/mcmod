@@ -4,25 +4,34 @@ A deterministic, server-authoritative economy mod for Minecraft **1.21.11**
 (NeoForge 21.11.x). No AI, no ML, no external services — every economic
 outcome follows from configured rules and real player activity.
 
-## Status: Phase 5 (taxation, sinks/sources, wealth statistics)
+## Status: Phase 6 (escrowed order book)
 
-Wallets, payments, a living market, player shops — now joined by a
-configurable taxation framework and wealth analytics for balancing
-inflation against currency destruction.
+Wallets, payments, a living market, player shops, taxation — and now an
+**escrowed limit-order book**: players post BUY/SELL orders that hold real
+items or real money until filled or cancelled.
 
 ### Commands
 | Command | Description |
 |---|---|
 | `/money`, `/balance` | Show your balance |
-| `/pay <player> <amount>` | Transfer money (payment tax applies above the free threshold) |
-| `/market list [page]` / `/market info <good>` / `/market top` | Market browsing & movers |
-| `/market sell <good> <qty>` / `/market buy <good> <qty>` | Trade with the server market |
-| `/shop create <buy\|sell> <price>` | Found a business on a container (license fee applies) |
-| `/shop buy <qty>` / `/shop sell <qty>` / `/shop info` / `/shop price` / `/shop remove` / `/shop list` | Shop trading & management |
-| `/economy stats` | Supply, created/destroyed by type, hourly txn count, supply trend, most traded, movers (op 2) |
-| `/economy wealth` | Wealth snapshot: mean, median, top 5, quintile shares of supply (op 2) |
-| `/economy tax` | Current taxation configuration + total collected (op 2) |
+| `/pay <player> <amount>` | Transfer money (payment tax applies above threshold) |
+| `/market …` | Server market: list / info / top / buy / sell |
+| `/shop …` | Player shops: create / buy / sell / info / price / remove / list |
+| `/order place <buy\|sell> <price> <qty>` | Hold an item → post an order (SELL escrows items, BUY escrows money) |
+| `/order list [item]` / `/order mine` | Browse the book / your open orders |
+| `/order fill <id> [qty]` | Take the other side (partial fills supported) |
+| `/order cancel <id>` | Cancel: items return / escrow refunds |
+| `/economy stats` / `/economy wealth` / `/economy tax` | Admin analytics (op 2) |
 | `/economy give\|take\|set`, `/economy setbaseprice`, `/economy marketpool`, `/economy reload` | Admin tools (op 2) |
+
+### Order book semantics
+- SELL orders: items leave your inventory into the order at placement;
+  buyers pay you gross + fee; cancel returns unsold items.
+- BUY orders: your money is locked at placement (ORDER_ESCROW); sellers
+  deliver goods and receive payout from escrow; cancel refunds the remainder.
+- Self-trading is blocked; fills are partial-fill friendly; every leg is
+  journalled (`ORDER_ESCROW`/`ORDER_REFUND`/`ORDER_PAYOUT`/`ORDER_TRADE`).
+- Auctions and contracts are deliberately deferred (see ROADMAP).
 
 ### Taxation & sinks (all journalled as explicit sink types)
 - **Payment tax**: % of `/pay` transfers above a free threshold; recipient

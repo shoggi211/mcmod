@@ -10,7 +10,9 @@ import com.mercatus.core.money.MoneyMath;
 import com.mercatus.core.shop.ShopService;
 import com.mercatus.persist.json.JsonAccountRepository;
 import com.mercatus.persist.json.JsonLedgerRepository;
+import com.mercatus.core.orders.OrderBookService;
 import com.mercatus.persist.json.JsonMarketStateRepository;
+import com.mercatus.persist.json.JsonOrderRepository;
 import com.mercatus.persist.json.JsonShopRepository;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
@@ -30,6 +32,7 @@ public final class EconomyRuntime {
     private static volatile GoodRegistry goods;
     private static volatile MarketService market;
     private static volatile ShopService shops;
+    private static volatile OrderBookService orders;
     /** Shared monotonic market-tick sequence; advanced by the tick handler. */
     private static volatile long marketTickSeq = 0;
 
@@ -67,12 +70,17 @@ public final class EconomyRuntime {
         shops = new ShopService(
             new JsonShopRepository(dir.resolve("shops.json")),
             service, Clock.systemUTC(), MercatusConfig.toShopSettings());
+
+        orders = new OrderBookService(
+            new JsonOrderRepository(dir.resolve("orders.json")),
+            service, Clock.systemUTC(), MercatusConfig.toOrderSettings());
     }
 
     public static void stop() {
         flush();
         service = null;
         market = null;
+        orders = null;
         shops = null;
         goods = null;
     }
@@ -118,8 +126,16 @@ public final class EconomyRuntime {
         return shopService();
     }
 
+    public static OrderBookService orders() {
+        OrderBookService o = orders;
+        if (o == null) {
+            throw new IllegalStateException("economy not started");
+        }
+        return o;
+    }
+
     public static boolean isRunning() {
-        return service != null && market != null && shops != null;
+        return service != null && market != null && shops != null && orders != null;
     }
 
     /** Formats cents using configured symbol, e.g. "$12.34". */
@@ -127,3 +143,4 @@ public final class EconomyRuntime {
         return MercatusConfig.currencySymbol() + MoneyMath.toDecimalString(cents);
     }
 }
+
