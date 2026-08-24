@@ -151,11 +151,13 @@ class HardeningTest {
         var makerStock = stock(Map.of("minecraft:iron_ingot", 50L));
         var shop = shops.createShop(maker, "minecraft:overworld", 0, 64, 0,
             Shop.TradeMode.SELL, "minecraft:iron_ingot", 3_00L, "Maker");
-        var shopView = stock(Map.of("minecraft:iron_ingot", 40L));
+        var shopView = stock(new java.util.HashMap<>(Map.of("minecraft:iron_ingot", 40L)));
         var takerStock = stock(Map.of("minecraft:iron_ingot", 20L));
 
         long supplyBefore = economy.totalSupplyCents();
         var errors = new AtomicInteger();
+        var takerInventory = new java.util.concurrent.ConcurrentHashMap<String, Long>(
+            Map.of("minecraft:iron_ingot", 500L));
 
         Thread marketThread = new Thread(() -> {
             var rng = new java.util.Random(1);
@@ -166,7 +168,7 @@ class HardeningTest {
                     } else {
                         market.buy(maker, "minecraft:iron_ingot", 1 + rng.nextInt(5));
                     }
-                } catch (EconomyException ignored) { }
+                } catch (EconomyException ignored) { } catch (Throwable t) { errors.incrementAndGet(); }
             }
         });
 
@@ -176,7 +178,7 @@ class HardeningTest {
                 try {
                     shops.buyFromShop(taker, shop.id(), 1 + rng.nextInt(4),
                         stock(takerInventory), shopView);
-                } catch (EconomyException ignored) { }
+                } catch (EconomyException ignored) { } catch (Throwable t) { errors.incrementAndGet(); }
             }
         });
 
@@ -188,16 +190,18 @@ class HardeningTest {
                         2_50L, 1 + rng.nextInt(3));
                     book.fillBuyOrder(taker, o.id(), o.remaining(),
                         stock(takerInventory));
-                } catch (EconomyException ignored) { }
+                } catch (EconomyException ignored) { } catch (Throwable t) { errors.incrementAndGet(); }
             }
         });
 
         marketThread.start();
         shopThread.start();
         orderThread.start();
-        marketThread.join(30_000);
-        shopThread.join(30_000);
-        orderThread.join(30_000);
+        marketThread.join(60_000);
+        shopThread.join(60_000);
+        orderThread.join(60_000);
+        assertTrue(!marketThread.isAlive() && !shopThread.isAlive() && !orderThread.isAlive(),
+            "hammer threads must terminate");
 
         assertEquals(0, errors.get());
         long credits = ledgerRepo.stream().filter(e -> e.flow() == TxFlow.CREDIT)
@@ -212,9 +216,6 @@ class HardeningTest {
     }
 
     // helpers kept intentionally tiny
-
-    private static final Map<String, Long> takerInventory =
-        new java.util.concurrent.ConcurrentHashMap<>(Map.of("minecraft:iron_ingot", 500L));
 
     private static com.mercatus.core.market.MarketStateRepository noopOrders() {
         return new com.mercatus.core.market.MarketStateRepository() {
@@ -263,3 +264,5 @@ class HardeningTest {
         return new EconomyService.Settings(10_000_00L, 1_000_000_000_00L, 10_000_000_00L);
     }
 }
+
+

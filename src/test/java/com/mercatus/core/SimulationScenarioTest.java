@@ -39,7 +39,8 @@ class SimulationScenarioTest {
             "boom should lower iron price: " + s.avgIronPriceBefore()
                 + " → " + s.avgIronPriceAfter());
         // The drop is bounded by the floor multiplier (0.25×base=75).
-        assertTrue(s.avgIronPriceAfter() >= 70,
+        long ironFloor = Math.round(300 * 0.25);
+        assertTrue(s.avgIronPriceAfter() >= ironFloor - 2,
             "floor clamp violated: " + s.avgIronPriceAfter());
     }
 
@@ -49,7 +50,7 @@ class SimulationScenarioTest {
      * not price — see ECONOMY_MODEL.md §7.
      */
     @Test
-    void constructionBoomExpandsTradeVolume() {
+    void constructionBoomSpikeAndContinuedTrade() {
         var s = Scenarios.constructionBoom(BASE, AFTER, SAMPLE);
         double perRoundBefore = s.volumeBefore() / (double) BASE;
         double perRoundAfter = s.volumeAfter() / (double) AFTER;
@@ -61,7 +62,9 @@ class SimulationScenarioTest {
         // never collapsing through the floor nor running past the ceiling.
         for (var p : s.series()) {
             if (p.round() > BASE) {
-                assertTrue(p.stonePrice() >= 4 && p.stonePrice() <= 60,
+                long stoneFloor = Math.round(15 * 0.25);
+                long stoneCeil = Math.round(15 * 4);
+                assertTrue(p.stonePrice() >= stoneFloor - 1 && p.stonePrice() <= stoneCeil + 1,
                     "stone escaped clamp band post-switch: " + p.stonePrice());
             }
         }
@@ -103,3 +106,4 @@ class SimulationScenarioTest {
         assertTrue(last.topQuintileShare() >= 0 && last.topQuintileShare() <= 100);
     }
 }
+

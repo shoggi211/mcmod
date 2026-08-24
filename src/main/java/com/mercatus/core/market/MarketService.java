@@ -87,7 +87,10 @@ public final class MarketService {
             currentMinuteStart = minute;
             return;
         }
-        if (minute != currentMinuteStart) {
+        // Rotate forward only; backwards clock steps must not extend the
+        // window. (Fixed clocks, as in the sims, simply never age — the
+        // hourly metric then degenerates to lifetime volume by design.)
+        if (minute > currentMinuteStart) {
             long shift = Math.min(minute - currentMinuteStart, volumeBuckets.length);
             for (long s = 0; s < shift; s++) {
                 System.arraycopy(volumeBuckets, 1, volumeBuckets, 0, volumeBuckets.length - 1);
@@ -460,3 +463,4 @@ public final class MarketService {
         return clock.millis();
     }
 }
+

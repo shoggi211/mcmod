@@ -146,6 +146,12 @@ public final class SimWorld {
         this.minerProductionRate = rate;
     }
 
+    /**
+     * Zeroes payouts to simulate industry death. NOTE: the project-start
+     * interval is deliberately left running — builders keep *attempting*
+     * projects and burn savings on materials, which is what produces the
+     * volume collapse scenario D asserts.
+     */
     public void setProjectPayout(long cents) {
         this.projectPayoutCents = cents;
     }
@@ -205,8 +211,11 @@ public final class SimWorld {
             setUnits(a.id, produceId, 0);
         } else if (held > 5_000) {
             // Storage-cost emergency dump after extreme hoarding only.
-            market.sell(a.id, produceId, (int) held);
-            setUnits(a.id, produceId, 0);
+            // Clamped to the market's per-trade cap (5000 in sim settings)
+            // so the sale can't reject and leave the actor hoarding forever.
+            int dump = (int) Math.min(held, 5_000L);
+            market.sell(a.id, produceId, dump);
+            setUnits(a.id, produceId, held - dump);
         }
         if (a.rng.nextDouble() < 0.5 && economy.balanceOf(a.id) > budgetCents) {
             try {

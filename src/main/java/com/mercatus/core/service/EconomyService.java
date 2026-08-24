@@ -226,18 +226,34 @@ public final class EconomyService {
             try {
                 levy = Math.multiplyExact(excess, basisPoints) / 10_000L;
             } catch (ArithmeticException overflow) {
-                // Absurd excess×rate: fall back to capped-rate computation.
-                levy = excess / 10_000L * Math.min(basisPoints, 1_000_000);
+                // Safe without the min(): (excess/10_000)*bp <= excess because
+                // bp is pre-validated to <= 10_000.
+                levy = excess / 10_000L * basisPoints;
             }
             if (levy < minLevyCents || levy > a.balanceCents()) {
                 continue;
             }
-            try {
-                withdraw(a.id(), levy, TxType.TAX, "wealth tax", null);
+            // Levies may exceed the per-transaction cap on very rich wallets —
+            // apply in chunks so large fortunes are taxed like everyone else.
+            boolean anyApplied = false;
+            long remaining = levy;
+            while (remaining > 0) {
+                long chunk = Math.min(remaining, settings().maxSingleTxCents());
+                try {
+                    withdraw(a.id(), chunk, TxType.TAX, "wealth tax", null);
+                    total += chunk;
+                    remaining -= chunk;
+                    anyApplied = true;
+                } catch (EconomyException raced) {
+                    if (raced.reason() == EconomyException.Reason.INSUFFICIENT_FUNDS
+                            || raced.reason() == EconomyException.Reason.CAP_EXCEEDED) {
+                        break; // balance moved under us; next pass catches the rest
+                    }
+                    throw raced;
+                }
+            }
+            if (anyApplied) {
                 levied++;
-                total += levy;
-            } catch (EconomyException racedWithOtherActivity) {
-                // balance moved since we read it — skip this account this pass
             }
         }
         return new WealthTaxResult(levied, total);
@@ -485,16 +501,17 @@ public final class EconomyService {
     /** Durably persists the journal FIRST (write-ahead), then accounts. */
     private void persistBoth() {
         ledger.flush();
-        if (writeThroughAccounts || accountsDirty) {
+        if (writeThroughAccounts) {
             accounts.saveAll();
-            accountsDirty = false;
+        } else {
+            accountsDirty = true;
         }
     }
 
-    /** Durably persists the journal FIRST, then accounts. Safe to call anytime. */
+    /** Durably persists the journal FIRST, then accounts (when due). */
     public synchronized void flush() {
         ledger.flush();
-        if (!writeThroughAccounts || accountsDirty) {
+        if (writeThroughAccounts || accountsDirty) {
             accounts.saveAll();
             accountsDirty = false;
         }

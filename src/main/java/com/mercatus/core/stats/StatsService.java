@@ -22,11 +22,13 @@ public final class StatsService {
         this.capacity = capacity;
         this.ring = new ArrayDeque<>(capacity);
         if (restored != null && !restored.isEmpty()) {
-            int from = Math.max(0, restored.size() - capacity);
-            restored.subList(from, restored.size()).forEach(s -> {
+            List<StatsSnapshot> sorted = new ArrayList<>(restored);
+            sorted.sort(java.util.Comparator.comparingLong(StatsSnapshot::seq));
+            int from = Math.max(0, sorted.size() - capacity);
+            for (StatsSnapshot s : sorted.subList(from, sorted.size())) {
                 ring.addLast(s);
                 lastSeq = Math.max(lastSeq, s.seq());
-            });
+            }
         }
     }
 
@@ -49,11 +51,12 @@ public final class StatsService {
 
     /**
      * Creation/destruction rate over the given window in minutes, computed
-     * from the oldest snapshot inside the window vs the newest. Empty until
-     * two snapshots span the window.
+     * from the oldest snapshot inside the window vs the newest. Returns null
+     * when fewer than two samples exist inside the window (or the window is
+     * negative).
      */
     public synchronized StatsSnapshot.Rate rateOver(long windowMinutes) {
-        if (ring.size() < 2) {
+        if (windowMinutes < 0 || ring.size() < 2) {
             return null;
         }
         List<StatsSnapshot> all = new ArrayList<>(ring);
