@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MERCATUS — a deterministic market engine for Minecraft</title>
+<meta name="description" content="Server-side economy for Minecraft 1.21.11 (NeoForge): supply/demand pricing, regional markets, player shops, an escrowed order book. No AI. Players install nothing.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+
+<nav class="ticker" aria-label="live market ticker">
+  <span class="t-brand">MERCATUS·EXCHANGE</span>
+  <span class="t-item">IRON <b id="tick-price">3.00¢</b> <i id="tick-arrow">—</i></span>
+  <span class="t-item">PRESSURE <b id="tick-pressure">0</b></span>
+  <span class="t-item">COINS FLOWED <b id="tick-supply">0</b></span>
+  <span class="t-item t-right">SESSION №<b id="tick-round">1</b></span>
+</nav>
+
+<header class="hero" id="hero">
+  <div id="gl-host" aria-hidden="true"></div>
+  <div class="hero-overlay">
+    <p class="kicker reveal">server-side · deterministic · zero client installs</p>
+    <h1 class="reveal">MERCATUS</h1>
+    <p class="lede reveal">
+      A market engine for Minecraft that behaves like one. Pressure, scarcity
+      and price discovery — computed from what players actually do, on the
+      server, with no AI and no randomness.
+    </p>
+    <div class="trade-deck reveal" role="group" aria-label="trade the demo market">
+      <button id="btn-sell" class="trade-btn sell"><span>SELL IRON</span><small>+supply → price ↓</small></button>
+      <input id="trade-units" type="number" min="1" max="50" value="6" aria-label="units per trade">
+      <button id="btn-buy" class="trade-btn buy"><span>BUY IRON</span><small>+demand → price ↑</small></button>
+    </div>
+    <p class="hint reveal">drag to orbit · scroll to zoom · the beam is the market</p>
+  </div>
+</header>
+
+<main>
+
+<!-- ══ I · THE PRICE MECHANISM ═══════════════════════════════════════ -->
+<section id="model" class="parchment">
+  <p class="sec-kicker">I · MECHANISM</p>
+  <h2>The Price Mechanism</h2>
+  <p class="sec-lede">
+    Every good tracks <em>pressure</em> — units sold minus units bought.
+    Price follows an exponential response curve, clamped to a band,
+    smoothed per traded unit, and pressure itself decays: stop selling and
+    the market heals.
+  </p>
+  <div class="formula" aria-label="pricing formula">
+    p(S) = max(1,&nbsp; ⌊ B · clamp( e<sup>−k·S</sup>, F, C ) ⌉ )
+  </div>
+
+  <div class="playground">
+    <canvas id="curve-canvas" aria-label="price response curve"></canvas>
+    <div class="controls">
+      <label>k · elasticity
+        <input id="ctl-k" type="range" min="0.0002" max="0.01" step="0.0001" value="0.0025">
+        <output id="ctl-k-out">0.0025</output>
+      </label>
+      <label>F · floor multiplier
+        <input id="ctl-floor" type="range" min="0.05" max="1" step="0.01" value="0.25">
+        <output id="ctl-floor-out">25%</output>
+      </label>
+      <label>C · ceiling multiplier
+        <input id="ctl-ceil" type="range" min="1" max="8" step="0.05" value="4">
+        <output id="ctl-ceil-out">400%</output>
+      </label>
+      <p class="ctrl-note">
+        Drag the sliders — the curve above retunes live, and the hero floor
+        obeys. The gold dot is where the demo market sits right now.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ══ II · THE FLOOR ════════════════════════════════════════════════ -->
+<section id="systems">
+  <p class="sec-kicker">II · THE FLOOR</p>
+  <h2>Six Institutions, One Ledger</h2>
+
+  <article class="row">
+    <svg viewBox="0 0 120 80" class="diagram" aria-hidden="true">
+      <path d="M20 20 h60 l-8 46 h-44 z" fill="none" stroke="#d4af37" stroke-width="2"/>
+      <rect x="30" y="34" width="40" height="7" fill="#9fb2c8"/>
+      <rect x="32" y="43" width="36" height="7" fill="#9fb2c8" opacity=".7"/>
+      <rect x="35" y="52" width="30" height="7" fill="#9fb2c8" opacity=".45"/>
+      <path d="M92 30 h14 m-5 -5 5 5 -5 5" stroke="#d4af37" stroke-width="2" fill="none"/>
+    </svg>
+    <div>
+      <h3>THE POOL</h3>
+      <p>Goods sold to the market exist as stock until someone buys them.
+         Flood iron and its price sags while crates fill; drain it and buyers
+         are rationed by availability, not luck.</p>
+    </div>
+  </article>
+
+  <article class="row flip">
+    <svg viewBox="0 0 120 80" class="diagram" aria-hidden="true">
+      <rect x="18" y="26" width="44" height="34" rx="2" fill="none" stroke="#d4af37" stroke-width="2"/>
+      <path d="M18 34 h44 M40 26 v8" stroke="#d4af37" stroke-width="2"/>
+      <circle cx="90" cy="43" r="11" fill="none" stroke="#9fb2c8" stroke-width="2"/>
+      <path d="M62 43 h12 m-4 -4 4 4 -4 4" stroke="#9fb2c8" stroke-width="2" fill="none"/>
+    </svg>
+    <div>
+      <h3>SHOPS</h3>
+      <p>A chest, a held item, a price — a business. Stock is physical,
+         owners set prices, every trade rolls back atomically if any leg fails.</p>
+    </div>
+  </article>
+
+  <article class="row">
+    <svg viewBox="0 0 120 80" class="diagram" aria-hidden="true">
+      <rect x="30" y="18" width="60" height="44" rx="4" fill="none" stroke="#d4af37" stroke-width="2"/>
+      <path d="M45 38 v-9 a15 15 0 0 1 30 0 v9" fill="none" stroke="#d4af37" stroke-width="2"/>
+      <circle cx="60" cy="40" r="5" fill="#d4af37"/>
+      <path d="M60 42 v10" stroke="#d4af37" stroke-width="2"/>
+    </svg>
+    <div>
+      <h3>ORDER BOOK</h3>
+      <p>Limit orders with real escrow: sellers deposit the goods, buyers lock
+         the coin. Partial fills, cancellation refunds, self-trading blocked.</p>
+    </div>
+  </article>
+
+  <article class="row flip">
+    <svg viewBox="0 0 120 80" class="diagram" aria-hidden="true">
+      <circle cx="38" cy="40" r="24" fill="none" stroke="#9fb2c8" stroke-width="2" stroke-dasharray="4 3"/>
+      <circle cx="86" cy="40" r="16" fill="none" stroke="#d4af37" stroke-width="2" stroke-dasharray="4 3"/>
+      <text x="30" y="44" fill="#e6d9ba" font-size="10" font-family="monospace">−Δ</text>
+      <text x="80" y="44" fill="#e6d9ba" font-size="10" font-family="monospace">+Δ</text>
+    </svg>
+    <div>
+      <h3>REGIONS</h3>
+      <p>Declare zones whose books move independently. Mine iron at the
+         outpost where it's cheap; haul it to the farm belt where it isn't.</p>
+    </div>
+  </article>
+
+  <article class="row">
+    <svg viewBox="0 0 120 80" class="diagram" aria-hidden="true">
+      <path d="M28 22 h64 v18 a32 20 0 0 1 -64 0 z" fill="none" stroke="#d4af37" stroke-width="2"/>
+      <path d="M48 44 v14 m12 -12 v16 m12 -14 v12" stroke="#9fb2c8" stroke-width="2"/>
+      <ellipse cx="60" cy="66" rx="22" ry="4" fill="none" stroke="#9fb2c8" stroke-width="2"/>
+    </svg>
+    <div>
+      <h3>TAXES &amp; SINKS</h3>
+      <p>Payment tax, wealth tax on excess fortunes, shop licenses, trade fees.
+         Every destroyed cent is a journalled sink type — inflation is a dial,
+         not a mystery.</p>
+    </div>
+  </article>
+
+  <article class="row flip">
+    <svg viewBox="0 0 120 80" class="diagram" aria-hidden="true">
+      <polyline points="16,58 34,44 52,50 70,30 88,36 106,20"
+                fill="none" stroke="#d4af37" stroke-width="2"/>
+      <circle cx="106" cy="20" r="3" fill="#d4af37"/>
+      <path d="M14 68 h94" stroke="#555" stroke-width="1"/>
+    </svg>
+    <div>
+      <h3>THE LEDGER</h3>
+      <p>An append-only journal records every cent in and out, grouped per
+         transaction. Export CSVs, audit any player, prove conservation at
+         any moment.</p>
+    </div>
+  </article>
+</section>
+
+<!-- ══ III · PROVEN ══════════════════════════════════════════════════ -->
+<section id="numbers" class="parchment">
+  <p class="sec-kicker">III · PROVEN</p>
+  <h2>Not Promises. Measurements.</h2>
+  <div class="num-grid">
+    <div class="num"><b>122</b><span>automated tests</span></div>
+    <div class="num"><b>4</b><span>economy scenarios simulated</span></div>
+    <div class="num"><b>34</b><span>starter goods on the book</span></div>
+    <div class="num"><b>0</b><span>client installs required</span></div>
+  </div>
+  <p class="num-note">
+    Conservation is proven continuously — credits minus debits always equal
+    the sum of wallets, including mid-shock, mid-crash, under concurrent load.
+  </p>
+</section>
+
+<!-- ══ IV · ACQUIRE ══════════════════════════════════════════════════ -->
+<section id="install">
+  <p class="sec-kicker">IV · ACQUIRE</p>
+  <h2>Drops In. Stays Out of Sight.</h2>
+  <ol class="steps">
+    <li><code>gradlew build</code><span>— or grab a release jar from GitHub</span></li>
+    <li><code>mods/mercatus-0.2.0+1.21.11.jar</code><span>→ your NeoForge 21.11.x server's mods folder</span></li>
+    <li><code>/stop &amp; start</code><span>wallets, ledger and regions persist inside the world save</span></li>
+  </ol>
+  <p class="callout">
+    Players join with any vanilla client. The mod never leaves your server.
+  </p>
+  <div class="links">
+    <a href="https://github.com/Shoggi211/mcmod">GITHUB REPOSITORY ↗</a>
+    <a href="https://github.com/Shoggi211/mcmod/blob/master/ECONOMY_MODEL.md">ECONOMY MODEL ↗</a>
+    <a href="https://github.com/Shoggi211/mcmod/blob/master/PUBLISHING.md">RELEASE PROCESS ↗</a>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <span>MIT LICENSE · <span id="year">2026</span></span>
+  <span>MINECRAFT 1.21.11 · NEOFORGE 21.11.x · JAVA 21</span>
+  <span class="motto">DŌ UT DĒS</span>
+</footer>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
